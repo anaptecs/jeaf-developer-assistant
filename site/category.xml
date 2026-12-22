@@ -3,5 +3,8 @@
 	<feature id="com.anaptecs.jeaf.developer.assistant.feature">
 		<category name="jeaf-developer-assistant"/>
 	</feature>
+	<!-- Markdown library for Eclipse versions that don't contain it -->
+	<bundle id="org.commonmark"/>
+	<bundle id="org.commonmark-gfm-tables"/>
 	<category-def name="jeaf-developer-assistant" label="JEAF Developer Assistant"/>
 </site>

@@ -16,6 +16,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 
 /**
  * Sends requests to the JSON APIs of the servers.
@@ -37,6 +38,13 @@ final class JsonClient {
   JsonObject post( URI uri, String authorization, JsonObject body ) throws IOException, InterruptedException {
     return send(uri, HttpRequest.newBuilder().header("Content-Type", "application/json")
         .POST(BodyPublishers.ofString(body.toString())), authorization);
+  }
+
+  /**
+   * @return Text or an empty string if there is no value.
+   */
+  static String text( JsonObject object, String name ) {
+    return object.get(name) instanceof JsonPrimitive value ? value.getAsString() : "";
   }
 
   private JsonObject send( URI uri, HttpRequest.Builder request, String authorization )

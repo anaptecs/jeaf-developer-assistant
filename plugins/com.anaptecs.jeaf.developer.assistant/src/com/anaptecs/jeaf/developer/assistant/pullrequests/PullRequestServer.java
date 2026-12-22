@@ -17,4 +17,10 @@ interface PullRequestServer {
    */
   List<PullRequest> load( List<RemoteRepository> repositories, ServerLogin login, Consumer<String> problems )
     throws IOException, InterruptedException;
+
+  /**
+   * @throws IOException If the pull request can't be read. Problems with single details are part of the result.
+   */
+  PullRequestDetails loadDetails( PullRequest pullRequest, ServerLogin login )
+    throws IOException, InterruptedException;
 }

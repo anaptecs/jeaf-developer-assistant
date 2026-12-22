@@ -26,11 +26,16 @@
 				<version>${tycho.version}</version>
 				<configuration>
 					<dependency-resolution>
-						<!-- Test runtime: Eclipse platform -->
+						<!-- Test runtime: Eclipse platform and Java editor -->
 						<extraRequirements>
 							<requirement>
 								<type>eclipse-feature</type>
 								<id>org.eclipse.platform</id>
+								<versionRange>0.0.0</versionRange>
+							</requirement>
+							<requirement>
+								<type>eclipse-feature</type>
+								<id>org.eclipse.jdt</id>
 								<versionRange>0.0.0</versionRange>
 							</requirement>
 						</extraRequirements>

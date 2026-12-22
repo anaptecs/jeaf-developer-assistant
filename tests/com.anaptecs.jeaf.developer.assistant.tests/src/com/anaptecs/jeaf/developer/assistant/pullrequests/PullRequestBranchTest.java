@@ -16,9 +16,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
 
+import org.eclipse.compare.CompareConfiguration;
 import org.eclipse.compare.structuremergeviewer.DiffNode;
+import org.eclipse.compare.structuremergeviewer.DiffTreeViewer;
 import org.eclipse.compare.structuremergeviewer.Differencer;
 import org.eclipse.compare.structuremergeviewer.IDiffElement;
+import org.eclipse.jface.viewers.ILabelProvider;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.errors.CheckoutConflictException;
 import org.eclipse.jgit.api.errors.GitAPIException;
@@ -27,6 +30,9 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.transport.URIish;
+import org.eclipse.swt.graphics.Image;
+import org.eclipse.swt.widgets.Shell;
+import org.eclipse.ui.PlatformUI;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -190,21 +196,21 @@ class PullRequestBranchTest {
 
     PullRequestBranch branch = new PullRequestBranch(pullRequest(false), local);
     branch.fetch(NO_LOGINS);
-    DiffNode root = ChangesInput.createTree(local, branch.changes());
+    DiffNode root = PullRequestInput.createTree(local, branch.changes());
 
     assertEquals(List.of("src/a", "src/b", "Added.txt"), names(root));
     DiffNode added = child(root, "Added.txt");
-    assertEquals(Differencer.ADDITION, added.getKind());
+    assertEquals(Differencer.ADDITION, shownKind(added));
     assertEquals("added", content(added.getRight()));
     DiffNode folderA = child(root, "src/a");
     assertEquals(List.of("Changed.java", "Deleted.java"), names(folderA));
     DiffNode changed = child(folderA, "Changed.java");
-    assertEquals(Differencer.CHANGE, changed.getKind());
+    assertEquals(Differencer.CHANGE, shownKind(changed));
     assertEquals("old", content(changed.getLeft()));
     assertEquals("new", content(changed.getRight()));
     assertEquals("java", changed.getType());
     DiffNode deleted = child(folderA, "Deleted.java");
-    assertEquals(Differencer.DELETION, deleted.getKind());
+    assertEquals(Differencer.DELETION, shownKind(deleted));
     assertEquals("deleted", content(deleted.getLeft()));
     DiffNode moved = (DiffNode) child(root, "src/b").getChildren()[0];
     assertEquals("Before.java", moved.getLeft().getName());
@@ -264,6 +270,24 @@ class PullRequestBranchTest {
   private static DiffNode child( DiffNode node, String name ) {
     return (DiffNode) Stream.of(node.getChildren()).filter(child -> name.equals(child.getName())).findFirst()
         .orElseThrow();
+  }
+
+  /**
+   * @return Kind of change that matches the icon in the compare editor.
+   */
+  private static int shownKind( DiffNode node ) throws Exception {
+    return PlatformUI.getWorkbench().getDisplay().syncCall(( ) -> {
+      Shell shell = new Shell();
+      try {
+        CompareConfiguration configuration = new CompareConfiguration();
+        Image icon = ((ILabelProvider) new DiffTreeViewer(shell, configuration).getLabelProvider()).getImage(node);
+        return Stream.of(Differencer.ADDITION, Differencer.DELETION, Differencer.CHANGE)
+            .filter(kind -> icon == configuration.getImage(node.getImage(), kind)).findFirst().orElseThrow();
+      }
+      finally {
+        shell.dispose();
+      }
+    });
   }
 
   private static String content( Object file ) throws Exception {

@@ -5,7 +5,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
-import org.eclipse.compare.CompareUI;
 import org.eclipse.compare.IEncodedStreamContentAccessor;
 import org.eclipse.compare.ITypedElement;
 import org.eclipse.core.runtime.CoreException;
@@ -51,7 +50,7 @@ final class ChangedFile implements ITypedElement, IEncodedStreamContentAccessor 
 
   @Override
   public Image getImage( ) {
-    return CompareUI.getImage(getType());
+    return FileIcons.get(name);
   }
 
   @Override
