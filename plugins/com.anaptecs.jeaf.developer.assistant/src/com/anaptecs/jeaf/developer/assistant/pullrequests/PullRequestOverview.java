@@ -3,13 +3,13 @@ package com.anaptecs.jeaf.developer.assistant.pullrequests;
 import java.util.List;
 
 import org.eclipse.jface.action.Action;
+import org.eclipse.jface.action.ActionContributionItem;
 import org.eclipse.jface.action.IAction;
-import org.eclipse.jface.action.ToolBarManager;
 import org.eclipse.jface.dialogs.InputDialog;
 import org.eclipse.jface.layout.GridDataFactory;
 import org.eclipse.jface.layout.GridLayoutFactory;
+import org.eclipse.jface.layout.RowLayoutFactory;
 import org.eclipse.jface.resource.JFaceColors;
-import org.eclipse.jface.resource.ResourceLocator;
 import org.eclipse.jface.window.Window;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.SWTError;
@@ -85,11 +85,11 @@ final class PullRequestOverview extends Composite {
       requestChanges.setText("Request Changes");
     }
     refresh.setToolTipText("Load the details again");
-    refresh.setImageDescriptor(ResourceLocator
-        .imageDescriptorFromBundle(PullRequestsView.PLUGIN_ID, "icons/refresh.png").orElseThrow());
-    ToolBarManager toolBar = new ToolBarManager(SWT.FLAT);
-    List.of(approve, requestChanges, withdraw, merge, refresh).forEach(toolBar::add);
-    GridDataFactory.fillDefaults().grab(true, false).indent(4, 2).applyTo(toolBar.createControl(this));
+    Composite buttons = new Composite(this, SWT.NONE);
+    GridDataFactory.fillDefaults().grab(true, false).applyTo(buttons);
+    RowLayoutFactory.swtDefaults().margins(8, 4).spacing(4).applyTo(buttons);
+    List.of(approve, requestChanges, withdraw, merge, refresh)
+        .forEach(action -> new ActionContributionItem(action).fill(buttons));
     GridDataFactory.fillDefaults().grab(true, false).applyTo(new Label(this, SWT.SEPARATOR | SWT.HORIZONTAL));
 
     content = new Composite(this, SWT.NONE);

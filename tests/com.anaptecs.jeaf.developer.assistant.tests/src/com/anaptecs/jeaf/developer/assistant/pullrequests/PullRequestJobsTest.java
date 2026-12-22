@@ -24,7 +24,6 @@ import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.NullProgressMonitor;
-import org.eclipse.jface.action.ActionContributionItem;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.jgit.api.Git;
@@ -40,8 +39,6 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Text;
-import org.eclipse.swt.widgets.ToolBar;
-import org.eclipse.swt.widgets.ToolItem;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.ISharedImages;
 import org.eclipse.ui.PlatformUI;
@@ -231,18 +228,14 @@ class PullRequestJobsTest {
   }
 
   private static void click( CTabFolder tabs, String action ) {
-    Stream.of(find(tabs.getItem(0).getControl(), ToolBar.class, toolBar -> true).getItems())
-        .filter(item -> action.equals(name(item))).findFirst().orElseThrow()
+    find(tabs.getItem(0).getControl(), Button.class, button -> action.equals(button.getText()))
         .notifyListeners(SWT.Selection, new Event());
   }
 
   private static List<String> enabledActions( CTabFolder tabs ) {
-    return Stream.of(find(tabs.getItem(0).getControl(), ToolBar.class, toolBar -> true).getItems())
-        .filter(ToolItem::getEnabled).map(PullRequestJobsTest::name).toList();
-  }
-
-  private static String name( ToolItem item ) {
-    return ((ActionContributionItem) item.getData()).getAction().getText();
+    Composite buttons = find(tabs.getItem(0).getControl(), Button.class, button -> true).getParent();
+    return Stream.of(buttons.getChildren()).filter(Control::getEnabled).map(button -> ((Button) button).getText())
+        .toList();
   }
 
   @Test
