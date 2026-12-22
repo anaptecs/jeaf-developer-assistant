@@ -79,8 +79,7 @@ final class PullRequestLoader {
    * @return Picture of the author.
    */
   byte[] loadPicture( PullRequest pullRequest ) throws IOException, InterruptedException {
-    URI server = pullRequest.repository().server();
-    return client.getPicture(URI.create(pullRequest.authorPicture()), server, logins.get(server).asBasic());
+    return client.getPicture(URI.create(pullRequest.authorPicture()));
   }
 
   PullRequestDetails loadDetails( PullRequest pullRequest ) throws IOException, InterruptedException {

@@ -53,18 +53,13 @@ final class JsonClient {
   }
 
   /**
-   * Loads a picture, redirects to other servers are followed without the login.
-   *
-   * @param server Only server that receives the login.
+   * Loads a picture without login. Bitbucket rejects access tokens outside of its REST API.
    */
-  byte[] getPicture( URI uri, URI server, String authorization ) throws IOException, InterruptedException {
+  byte[] getPicture( URI uri ) throws IOException, InterruptedException {
     URI currentURI = uri;
     for (int i = 0; i <= MAX_REDIRECTS; i++) {
-      HttpRequest.Builder request = HttpRequest.newBuilder(currentURI).GET().timeout(REQUEST_TIMEOUT);
-      if (isSameServer(currentURI, server)) {
-        request.header("Authorization", authorization);
-      }
-      HttpResponse<byte[]> response = send(request.build(), BodyHandlers.ofByteArray());
+      HttpResponse<byte[]> response = send(
+          HttpRequest.newBuilder(currentURI).GET().timeout(REQUEST_TIMEOUT).build(), BodyHandlers.ofByteArray());
       if (response.statusCode() == 200) {
         return response.body();
       }
