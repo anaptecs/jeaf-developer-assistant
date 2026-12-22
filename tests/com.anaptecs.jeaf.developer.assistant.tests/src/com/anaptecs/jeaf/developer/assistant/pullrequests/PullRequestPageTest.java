@@ -1,5 +1,6 @@
 package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -50,6 +51,14 @@ class PullRequestPageTest {
         "<a target=\"_blank\" rel=\"x\" href=\"https://a.org\">A</a> <code>target=\"_blank\"</code>", "abc", List.of(), null,
         new Mergeability(MergeState.MERGEABLE, List.of()), null, List.of(), List.of(), List.of(), List.of()));
     assertTrue(html.contains("<a rel=\"x\" href=\"https://a.org\">A</a> <code>target=\"_blank\"</code>"), html);
+  }
+
+  @Test
+  void noMergeWarnings( ) {
+    assertEquals(List.of(), new PullRequestDetails(Instant.EPOCH, "", "abc",
+        List.of(new Reviewer("anna", ReviewStatus.APPROVED), new Reviewer("ben", ReviewStatus.PENDING)), null,
+        new Mergeability(MergeState.MERGEABLE, List.of()), null, List.of(), List.of(), List.of(), List.of())
+            .mergeWarnings());
   }
 
   private static String create( PullRequestDetails details ) {

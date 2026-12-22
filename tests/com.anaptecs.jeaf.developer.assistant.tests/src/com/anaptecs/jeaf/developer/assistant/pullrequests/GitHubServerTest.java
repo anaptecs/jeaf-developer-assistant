@@ -166,6 +166,8 @@ class GitHubServerTest {
       assertEquals(List.of("Only 2 of 120 entries are shown (commits)."), details.problems());
       assertEquals("abcdef", details.headCommit());
       assertEquals(ReviewStatus.CHANGES_REQUESTED, details.myReview());
+      assertEquals(List.of("Required reviews or checks are missing.", "Changes requested by ben."),
+          details.mergeWarnings());
       // Default comes first
       assertEquals(new MergeOptions(List.of(SQUASH,
           new MergeMethod("MERGE", "Create a merge commit", MessageType.COMPLETE, "Merge pull request #7\n\nTitle")),

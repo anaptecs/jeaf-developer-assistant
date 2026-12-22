@@ -221,8 +221,7 @@ final class PullRequestOverview extends Composite {
 
   private void merge( ) {
     PullRequestDetails current = details.value();
-    MergeDialog dialog =
-        new MergeDialog(getShell(), pullRequest, current.mergeOptions(), current.mergeability().reasons());
+    MergeDialog dialog = new MergeDialog(getShell(), pullRequest, current.mergeOptions(), current.mergeWarnings());
     if (dialog.open() == Window.OK) {
       run("Merging", ( ) -> loader.merge(pullRequest, current.headCommit(), dialog.getRequest()), true);
     }

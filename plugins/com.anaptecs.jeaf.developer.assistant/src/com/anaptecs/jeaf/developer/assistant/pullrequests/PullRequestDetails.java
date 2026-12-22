@@ -1,7 +1,9 @@
 package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * Details of a pull request that are only loaded when it is opened.
@@ -22,6 +24,20 @@ record PullRequestDetails(Instant created, String description, String headCommit
    */
   boolean open( ) {
     return mergeability.state() != MergeState.MERGED && mergeability.state() != MergeState.CLOSED;
+  }
+
+  /**
+   * @return Hints that don't prevent the merge.
+   */
+  List<String> mergeWarnings( ) {
+    List<String> warnings = new ArrayList<>(mergeability.reasons());
+    String reviewersWithChanges = reviewers.stream()
+        .filter(reviewer -> reviewer.status() == ReviewStatus.CHANGES_REQUESTED).map(Reviewer::name)
+        .collect(Collectors.joining(", "));
+    if (!reviewersWithChanges.isEmpty()) {
+      warnings.add("Changes requested by " + reviewersWithChanges + ".");
+    }
+    return warnings;
   }
 
   record Reviewer(String name, ReviewStatus status) {
