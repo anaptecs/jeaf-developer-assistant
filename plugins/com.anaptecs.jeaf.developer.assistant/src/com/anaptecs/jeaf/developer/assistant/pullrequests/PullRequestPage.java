@@ -1,9 +1,11 @@
 package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
+import java.text.Collator;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
+import java.util.Comparator;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -139,7 +141,9 @@ final class PullRequestPage {
 
     addTitle("Reviewers", details.reviewers().size());
     html.append("<table class=\"list\">");
-    for (Reviewer reviewer : details.reviewers()) {
+    List<Reviewer> reviewers = details.reviewers().stream()
+        .sorted(Comparator.comparing(Reviewer::status).thenComparing(Reviewer::name, Collator.getInstance())).toList();
+    for (Reviewer reviewer : reviewers) {
       ReviewStatus status = reviewer.status();
       addRow(symbol(status == ReviewStatus.APPROVED, status == ReviewStatus.CHANGES_REQUESTED)
           + escape(reviewer.name()), status.label);

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
 
@@ -72,6 +73,19 @@ class PullRequestPageTest {
         + " <span class=\"muted\">src/a (outdated)</span>"), html);
     assertTrue(html.contains("title=\"pom.xml\">pom.xml</a>"), html);
     assertEquals(2, html.split("<a href=\"#\"", -1).length - 1);
+  }
+
+  @Test
+  void reviewersByStatusAndName( ) {
+    String html = create(new PullRequestDetails(Instant.EPOCH, "", "abc",
+        List.of(new Reviewer("R6", ReviewStatus.PENDING), new Reviewer("r5", ReviewStatus.PENDING),
+            new Reviewer("R4", ReviewStatus.COMMENTED), new Reviewer("R3", ReviewStatus.CHANGES_REQUESTED),
+            new Reviewer("R2", ReviewStatus.APPROVED), new Reviewer("R1", ReviewStatus.APPROVED)),
+        null, new Mergeability(MergeState.MERGEABLE, List.of()), null, List.of(), List.of(), List.of(), List.of(), false,
+        List.of()));
+    assertEquals(List.of("R1", "R2", "R3", "R4", "r5", "R6"),
+        Pattern.compile("</span>(R\\d)</td>", Pattern.CASE_INSENSITIVE).matcher(html).results().map(result -> result.group(1))
+            .toList());
   }
 
   @Test

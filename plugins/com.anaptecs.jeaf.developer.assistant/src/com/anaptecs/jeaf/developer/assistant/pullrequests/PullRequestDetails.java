@@ -45,6 +45,9 @@ record PullRequestDetails(Instant created, String description, String headCommit
   record Reviewer(String name, ReviewStatus status) {
   }
 
+  /**
+   * Reviewers are shown in this order.
+   */
   enum ReviewStatus {
     APPROVED("Approved"), CHANGES_REQUESTED("Changes requested"), COMMENTED("Commented"), DISMISSED("Review dismissed"),
     PENDING("Review pending");
