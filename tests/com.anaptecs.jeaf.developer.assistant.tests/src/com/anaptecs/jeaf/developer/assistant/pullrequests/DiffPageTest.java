@@ -14,7 +14,7 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Anc
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Comment;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CommentThread;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Side;
-import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestPage.Colors;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestPage.Theme;
 import com.google.gson.JsonObject;
 
 class DiffPageTest {
@@ -23,13 +23,13 @@ class DiffPageTest {
    */
   private static final String TAG = "<x \"'&>";
 
-  private static final Colors COLORS = new Colors("#ffffff", "#000000", "#0000ff");
+  private static final Theme THEME = new Theme("#ffffff", "#000000", "#0000ff", "13px", "12px", "monospace");
 
   @Test
   void valuesAreEscaped( ) {
     ChangedFile file = file("src/" + TAG + "Old.java", "src/" + TAG + ".java");
     UnifiedDiff diff = UnifiedDiff.create("a\n", TAG + "\n");
-    String html = DiffPage.create(diff, "secret", true, COLORS);
+    String html = DiffPage.create(diff, "secret", true, THEME);
     assertFalse(html.contains("<x"), html);
     // Only the own script is executed
     assertTrue(html.contains("default-src 'none'"));
@@ -50,19 +50,19 @@ class DiffPageTest {
   void unchangedLines( ) {
     String oldContent = UnifiedDiffTest.lines(20);
     UnifiedDiff diff = UnifiedDiff.create(oldContent, oldContent.replace("line 10\n", ""));
-    String html = DiffPage.create(diff, "secret", false, COLORS);
+    String html = DiffPage.create(diff, "secret", false, THEME);
     assertEquals(3, html.split("<tbody>", -1).length - 1, html);
     assertEquals(2, html.split("<tbody hidden>", -1).length - 1);
     assertTrue(html.contains("⋯ 6 unchanged lines"));
     assertTrue(html.contains("⋯ 7 unchanged lines"));
     // GitHub only accepts comments close to changes
     assertEquals(7, html.split("<button class=\"add\"", -1).length - 1);
-    assertEquals(20, DiffPage.create(diff, "secret", true, COLORS)
+    assertEquals(20, DiffPage.create(diff, "secret", true, THEME)
         .split("<button class=\"add\"", -1).length - 1);
 
     // Too short to be hidden
     diff = UnifiedDiff.create(oldContent, oldContent.replace("line 7\n", ""));
-    assertFalse(DiffPage.create(diff, "secret", false, COLORS).contains("⋯ 3"));
+    assertFalse(DiffPage.create(diff, "secret", false, THEME).contains("⋯ 3"));
   }
 
   @Test

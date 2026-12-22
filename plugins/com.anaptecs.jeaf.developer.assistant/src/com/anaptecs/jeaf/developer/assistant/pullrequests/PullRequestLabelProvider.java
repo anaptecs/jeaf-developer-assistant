@@ -38,7 +38,7 @@ final class PullRequestLabelProvider extends OwnerDrawLabelProvider {
 
   private static final int LABEL_PADDING = 6;
 
-  private static final int MIN_TITLE_WIDTH = 220;
+  private static final int MIN_TITLE_CHARACTERS = 28;
 
   private static final RGB GOOD = new RGB(0x2d, 0xa4, 0x4e);
 
@@ -190,8 +190,9 @@ final class PullRequestLabelProvider extends OwnerDrawLabelProvider {
       statusWidths = columns.stream().map(column -> width(gc, column)).toList();
     }
     List<Integer> widths = new ArrayList<>(statusWidths);
+    double minTitleWidth = MIN_TITLE_CHARACTERS * gc.getFontMetrics().getAverageCharacterWidth();
     while (!columns.isEmpty()
-        && right - widths.stream().mapToInt(Integer::intValue).sum() - left < MIN_TITLE_WIDTH) {
+        && right - widths.stream().mapToInt(Integer::intValue).sum() - left < minTitleWidth) {
       columns.remove(0);
       widths.remove(0);
     }

@@ -3,18 +3,22 @@ package com.anaptecs.jeaf.developer.assistant.pullrequests;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
+import org.eclipse.core.runtime.Platform;
 import org.eclipse.jface.resource.JFaceColors;
+import org.eclipse.jface.resource.JFaceResources;
+import org.eclipse.jface.util.IPropertyChangeListener;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.SWTError;
 import org.eclipse.swt.browser.Browser;
 import org.eclipse.swt.browser.LocationListener;
 import org.eclipse.swt.custom.StackLayout;
 import org.eclipse.swt.graphics.Color;
+import org.eclipse.swt.graphics.FontData;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Text;
 
-import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestPage.Colors;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestPage.Theme;
 
 /**
  * Shows generated pages or a message. Links are opened in the browser of the user.
@@ -45,6 +49,9 @@ final class PageBrowser extends Composite {
     setLayout(layout);
     message = new Text(this, SWT.MULTI | SWT.READ_ONLY | SWT.WRAP);
     browser = createBrowser(scriptListener);
+    IPropertyChangeListener fontListener = event -> updateFonts();
+    JFaceResources.getFontRegistry().addListener(fontListener);
+    addDisposeListener(event -> JFaceResources.getFontRegistry().removeListener(fontListener));
   }
 
   private Browser createBrowser( Consumer<String> scriptListener ) {
@@ -87,9 +94,9 @@ final class PageBrowser extends Composite {
   }
 
   /**
-   * @param page Creates the page with the colors of the current theme.
+   * @param page Creates the page with the current colors and fonts.
    */
-  void showPage( Function<Colors, String> page ) {
+  void showPage( Function<Theme, String> page ) {
     if (browser == null) {
       showMessage("Unable to show the page: " + browserError);
       return;
@@ -99,10 +106,35 @@ final class PageBrowser extends Composite {
     // The theme sets the colors of new controls before the next event is processed
     getDisplay().asyncExec(( ) -> {
       if (!browser.isDisposed() && content == newContent) {
-        browser.setText(page.apply(new Colors(css(browser.getBackground()), css(browser.getForeground()),
-            css(JFaceColors.getHyperlinkText(getDisplay())))), false);
+        browser.setText(page.apply(getTheme()), false);
       }
     });
+  }
+
+  /**
+   * The page is not created again, because it may contain unfinished comments.
+   */
+  private void updateFonts( ) {
+    if (browser != null && browser.getJavascriptEnabled()) {
+      Theme theme = getTheme();
+      browser.execute("(style => { style.fontSize = '" + theme.fontSize() + "'; style.setProperty('--code-size', '"
+          + theme.codeSize() + "'); style.setProperty('--code-family', '" + theme.codeFamily()
+          + "'); })(document.documentElement.style)");
+    }
+  }
+
+  private Theme getTheme( ) {
+    FontData codeFont = JFaceResources.getTextFont().getFontData()[0];
+    return new Theme(css(browser.getBackground()), css(browser.getForeground()),
+        css(JFaceColors.getHyperlinkText(getDisplay())), css(JFaceResources.getDialogFont().getFontData()[0]),
+        css(codeFont), "\"" + codeFont.getName().replaceAll("[\"'\\\\<>]", "") + "\", ui-monospace, monospace");
+  }
+
+  /**
+   * A point is one pixel on macOS, but 4/3 pixels in CSS.
+   */
+  private static String css( FontData font ) {
+    return font.getHeight() + (Platform.OS.isMac() ? "px" : "pt");
   }
 
   private void setTopControl( Control control ) {

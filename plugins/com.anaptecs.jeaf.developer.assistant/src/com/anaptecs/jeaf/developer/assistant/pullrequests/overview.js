@@ -1,7 +1,7 @@
 /* Divider between the columns and links to the comments on tab Changes */
 'use strict';
 
-const MIN_WIDTH = 120;
+const MIN_WIDTH = 9 * parseFloat(getComputedStyle(document.documentElement).fontSize);
 
 const divider = document.getElementById('divider');
 const columns = divider.parentElement;

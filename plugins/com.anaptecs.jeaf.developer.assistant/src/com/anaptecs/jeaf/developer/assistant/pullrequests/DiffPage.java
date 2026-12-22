@@ -6,7 +6,7 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Anc
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Comment;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CommentThread;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Side;
-import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestPage.Colors;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestPage.Theme;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.UnifiedDiff.Row;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -27,10 +27,10 @@ final class DiffPage {
    * @param token See {@link PageScript}.
    * @param everyLine <code>true</code> if the server accepts comments on all lines and not only close to changes.
    */
-  static String create( UnifiedDiff diff, String token, boolean everyLine, Colors colors ) {
+  static String create( UnifiedDiff diff, String token, boolean everyLine, Theme theme ) {
     StringBuilder html = new StringBuilder();
     html.append("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"")
-        .append(PageScript.securityPolicy(token)).append("\"><style>").append(PullRequestPage.style(colors)).append(PageScript.resource("diff.css"))
+        .append(PageScript.securityPolicy(token)).append("\"><style>").append(PullRequestPage.style(theme)).append(PageScript.resource("diff.css"))
         .append("</style></head><body><div id=\"notice\" class=\"problem\"></div><div id=\"top\"></div>");
     if (diff.message() != null) {
       html.append("<div class=\"notice muted\">").append(diff.message()).append("</div>");

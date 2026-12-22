@@ -27,8 +27,10 @@ import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.core.runtime.Platform;
 import org.eclipse.jface.action.IAction;
 import org.eclipse.jface.dialogs.IDialogConstants;
+import org.eclipse.jface.resource.FontRegistry;
 import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.transport.URIish;
@@ -36,6 +38,7 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.browser.Browser;
 import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.CTabItem;
+import org.eclipse.swt.graphics.FontData;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Combo;
@@ -289,6 +292,58 @@ class PullRequestJobsTest {
       assertEquals("true", script(page, "[...document.querySelectorAll('.status .list td')].every(cell => cell.offsetHeight < 30)"));
       // Neither cut off nor wider than the column
       assertEquals("true", script(page, "(status => status.scrollWidth <= status.clientWidth)(document.querySelector('.status'))"));
+    }
+  }
+
+  @Test
+  void followFontsOfEclipse( ) throws Exception {
+    FontRegistry fonts = JFaceResources.getFontRegistry();
+    FontData[] dialogFont = getInUI(( ) -> fonts.getFontData(JFaceResources.DIALOG_FONT));
+    FontData[] textFont = getInUI(( ) -> fonts.getFontData(JFaceResources.TEXT_FONT));
+    try (FakeServer server = new FakeServer(request -> Response.ok(details()))) {
+      open(server, uri -> Optional.of(new ServerLogin("user", "token")));
+      CTabFolder tabs = tabs(waitForEditor());
+      ui(( ) -> tabs.getShell().setSize(1500, 800));
+      Browser overview = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
+      Browser diff = getInUI(( ) -> find(tabs.getItem(1).getControl(), Browser.class, browser -> true));
+      waitFor(overview, "document.querySelector('.status')", "Details are not shown");
+      waitFor(diff, "document.querySelector('td.code')", "File is not shown");
+      String size = "getComputedStyle(document.body).fontSize";
+      String code = "(style => style.fontSize + ' ' + style.fontFamily)(getComputedStyle(document.querySelector('td.code')))";
+      String columns = "getComputedStyle(document.querySelector('.columns')).display";
+      String lines = "Math.max(...[...document.querySelectorAll('.merge, .status .list td')].map(cell => Math.round(cell.offsetHeight"
+          + " / parseFloat(" + size + ") / 1.5)))";
+      String defaultSize = script(overview, size);
+      assertEquals("grid 1", script(overview, columns + " + ' ' + " + lines));
+
+      // Without loading the pages again
+      ui(( ) -> {
+        fonts.put(JFaceResources.DIALOG_FONT, new FontData[] { new FontData(dialogFont[0].getName(), 18, SWT.NORMAL) });
+        fonts.put(JFaceResources.TEXT_FONT, new FontData[] { new FontData("Courier", 21, SWT.NORMAL) });
+      });
+      String unit = Platform.OS.isMac() ? "px" : "pt";
+      assertNotEquals(defaultSize, script(overview, size));
+      assertEquals("18" + unit, script(overview, "document.documentElement.style.fontSize"));
+      assertEquals("21" + unit, script(diff, "document.documentElement.style.getPropertyValue('--code-size')"));
+      assertTrue(script(diff, code).contains("Courier"), script(diff, code));
+      assertEquals("grid 1", script(overview, columns + " + ' ' + " + lines));
+
+      // Less space for two columns than with a small font
+      ui(( ) -> tabs.getShell().setSize(1200, 800));
+      waitFor(overview, columns + " === 'flex'", "Columns are not below each other");
+      assertEquals("true", script(overview, "document.documentElement.scrollHeight > innerHeight"));
+      assertEquals("1", script(overview, lines));
+
+      // Also for new pages
+      ui(( ) -> click(tabs, "Refresh"));
+      waitFor(overview, "document.documentElement.style.fontSize === '' && document.querySelector('.status')", "Details were not loaded");
+      assertNotEquals(defaultSize, script(overview, size));
+    }
+    finally {
+      ui(( ) -> {
+        fonts.put(JFaceResources.DIALOG_FONT, dialogFont);
+        fonts.put(JFaceResources.TEXT_FONT, textFont);
+      });
     }
   }
 

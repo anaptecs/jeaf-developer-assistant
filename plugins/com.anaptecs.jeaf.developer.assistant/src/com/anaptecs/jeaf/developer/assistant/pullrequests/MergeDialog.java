@@ -30,7 +30,7 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MessageTy
  * Confirmation before a pull request is merged.
  */
 final class MergeDialog extends TitleAreaDialog {
-  private static final int MESSAGE_WIDTH = 480;
+  private static final int MESSAGE_CHARACTERS = 62;
 
   private static final int MESSAGE_LINES = 8;
 
@@ -111,7 +111,7 @@ final class MergeDialog extends TitleAreaDialog {
     GridDataFactory.fillDefaults().span(2, 1).indent(0, 6).applyTo(messageLabel);
     message = new Text(content, SWT.MULTI | SWT.BORDER | SWT.V_SCROLL | SWT.WRAP);
     GridDataFactory.fillDefaults().span(2, 1).grab(true, true)
-        .hint(MESSAGE_WIDTH, MESSAGE_LINES * message.getLineHeight()).applyTo(message);
+        .hint(convertWidthInCharsToPixels(MESSAGE_CHARACTERS), MESSAGE_LINES * message.getLineHeight()).applyTo(message);
 
     deleteBranch = new Button(content, SWT.CHECK);
     GridDataFactory.fillDefaults().span(2, 1).indent(0, 6).applyTo(deleteBranch);

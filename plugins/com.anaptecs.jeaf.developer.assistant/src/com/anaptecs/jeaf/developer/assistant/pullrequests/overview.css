@@ -1,16 +1,17 @@
+html { container-type: inline-size; }
 /* Both columns scroll separately below the header */
-body { box-sizing: border-box; height: 100vh; margin: 0; padding: 16px 0 0 20px; display: flex; flex-direction: column; }
+body { box-sizing: border-box; height: 100vh; margin: 0; padding: 1.23rem 0 0 1.54rem; display: flex; flex-direction: column; }
 /* At least as wide as the lines of the reviewers and the merge status */
-.columns { flex: 1; min-height: 0; margin: 12px 0 0 -20px; border-top: 1px solid rgba(128,128,128,.35);
+.columns { flex: 1; min-height: 0; margin: .92rem 0 0 -1.54rem; border-top: 1px solid rgba(128,128,128,.35);
   display: grid; grid-template-rows: minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr) 17px minmax(max-content, var(--status-width, max-content)); }
-.main, .status { box-sizing: border-box; min-width: 0; overflow: auto; outline: none; padding: 0 16px 16px 0; }
-.main { padding-left: 20px; }
-.main > h2:first-child, .status > h2:first-child { margin-top: 16px; }
+  grid-template-columns: minmax(0, 1fr) 1.31rem minmax(max-content, var(--status-width, max-content)); }
+.main, .status { box-sizing: border-box; min-width: 0; overflow: auto; outline: none; padding: 0 1.23rem 1.23rem 0; }
+.main { padding-left: 1.54rem; }
+.main > h2:first-child, .status > h2:first-child { margin-top: 1.23rem; }
 /* Space for the scroll bar is part of the default width */
-.status { padding-right: 20px; overflow-y: scroll; }
+.status { padding-right: 1.54rem; overflow-y: scroll; }
 /* Also readable without reviewers */
-.status::before { content: ''; display: block; width: 240px; }
+.status::before { content: ''; display: block; width: 18.46rem; }
 #divider { cursor: col-resize; background: linear-gradient(rgba(128,128,128,.35), rgba(128,128,128,.35))
   left / 1px 100% no-repeat; }
 #divider:hover, .resizing #divider { background-size: 3px 100%; }
@@ -19,7 +20,7 @@ body { box-sizing: border-box; height: 100vh; margin: 0; padding: 16px 0 0 20px;
 /* Long texts don't make the column wider */
 .wrapped { box-sizing: border-box; width: 0; min-width: 100%; }
 /* One column that scrolls as a whole */
-@media (max-width: 700px) { body { height: auto; }
+@container (max-width: 54rem) { body { height: auto; }
   .columns { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
-  .main, .status { overflow: visible; padding: 0 20px 16px; }
+  .main, .status { overflow: visible; padding: 0 1.54rem 1.23rem; }
   #divider { display: none; } }

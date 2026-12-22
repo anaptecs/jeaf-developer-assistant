@@ -22,7 +22,7 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mer
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Reviewer;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Side;
-import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestPage.Colors;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestPage.Theme;
 
 class PullRequestPageTest {
   /**
@@ -101,6 +101,6 @@ class PullRequestPageTest {
         new RemoteRepository(ServerType.GITHUB, URI.create("https://github.com"), TAG, TAG), 7, TAG, TAG, TAG, TAG,
         Instant.EPOCH, true, false, "https://github.com/a/b/pull/7", false, false,
         Instant.EPOCH, "", PullRequestSummary.EMPTY), details, false, 0, "secret",
-        new Colors("#ffffff", "#000000", "#0000ff"));
+        new Theme("#ffffff", "#000000", "#0000ff", "13px", "12px", "monospace"));
   }
 }
