@@ -1,10 +1,13 @@
 package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
+import org.eclipse.jface.dialogs.IDialogSettings;
 import org.eclipse.jface.layout.GridDataFactory;
 import org.eclipse.jface.layout.GridLayoutFactory;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Label;
+import org.eclipse.ui.PlatformUI;
+import org.osgi.framework.FrameworkUtil;
 
 import com.google.gson.JsonObject;
 
@@ -12,6 +15,11 @@ import com.google.gson.JsonObject;
  * Details of a pull request with buttons to review and merge it.
  */
 final class PullRequestOverview extends Composite {
+  /**
+   * Setting with the width of the column with the status, missing until it is changed by the user.
+   */
+  static final String STATUS_WIDTH = "statusWidth";
+
   private final PullRequestSession session;
 
   private final PageBrowser page;
@@ -22,11 +30,6 @@ final class PullRequestOverview extends Composite {
    * Token of the current page, see {@link PageScript}.
    */
   private String token = "";
-
-  /**
-   * Width of the column with the status that was set by the user or 0.
-   */
-  private int statusWidth;
 
   PullRequestOverview( Composite parent, PullRequestSession session ) {
     super(parent, SWT.NONE);
@@ -52,14 +55,25 @@ final class PullRequestOverview extends Composite {
     else {
       token = PageScript.createToken();
       page.showPage(colors -> PullRequestPage.create(session.pullRequest(), details.value(), session.hasNewCommits(),
-          statusWidth, token, colors));
+          getStatusWidth(), token, colors));
     }
+  }
+
+  /**
+   * @return Settings that are kept after a restart.
+   */
+  static IDialogSettings getSettings( ) {
+    return PlatformUI.getDialogSettingsProvider(FrameworkUtil.getBundle(PullRequestOverview.class)).getDialogSettings();
+  }
+
+  private static int getStatusWidth( ) {
+    return getSettings().get(STATUS_WIDTH) != null ? getSettings().getInt(STATUS_WIDTH) : 0;
   }
 
   private void receive( String address ) {
     JsonObject message = PageScript.parse(address, token);
     if (message != null) {
-      statusWidth = message.get("width").getAsInt();
+      getSettings().put(STATUS_WIDTH, message.get("width").getAsInt());
     }
   }
 

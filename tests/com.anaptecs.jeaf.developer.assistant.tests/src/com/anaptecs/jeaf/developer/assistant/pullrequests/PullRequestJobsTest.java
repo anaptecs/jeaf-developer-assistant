@@ -116,7 +116,10 @@ class PullRequestJobsTest {
   @AfterEach
   void deleteProject( ) throws Exception {
     // Also after failed tests
-    ui(( ) -> PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage().closeAllEditors(false));
+    ui(( ) -> {
+      PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage().closeAllEditors(false);
+      PullRequestOverview.getSettings().put(PullRequestOverview.STATUS_WIDTH, (String) null);
+    });
     project.delete(IResource.NEVER_DELETE_PROJECT_CONTENT, null);
     clone.close();
   }
@@ -251,6 +254,13 @@ class PullRequestJobsTest {
       waitFor(page, "document.body.textContent.includes('dora')", "Details were not loaded");
       assertEquals("300", script(page, width));
       close(editor);
+
+      // Also used for the next pull request
+      open(server, uri -> Optional.of(new ServerLogin("user", "token")));
+      CTabFolder nextTabs = tabs(waitForEditor());
+      Browser nextPage = getInUI(( ) -> find(nextTabs, Browser.class, browser -> true));
+      waitFor(nextPage, "document.querySelector('.status')", "Details are not shown");
+      assertEquals("300", script(nextPage, width));
     }
   }
 

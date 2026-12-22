@@ -24,7 +24,7 @@ document.addEventListener('mousemove', event => {
 document.addEventListener('mouseup', () => {
   if (document.body.classList.contains('resizing')) {
     document.body.classList.remove('resizing');
-    // Kept by Eclipse for the page after a refresh
+    // Stored by Eclipse
     if (width) {
       location.href = SCHEME + TOKEN + ':' + encodeURIComponent(JSON.stringify({ width }));
     }
