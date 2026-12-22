@@ -94,11 +94,11 @@ final class PullRequestPage {
       page.html.append("<div class=\"problem\">").append(PullRequestServer.NEW_COMMITS).append("</div>");
     }
     page.html.append("<div class=\"columns\"")
-        .append(statusWidth > 0 ? " style=\"--status-width: " + statusWidth + "px\"" : "").append("><div>");
+        .append(statusWidth > 0 ? " style=\"--status-width: " + statusWidth + "px\"" : "").append("><div class=\"main\" tabindex=\"-1\">");
     page.addDescription(details.description());
     page.addThreads(details.threads());
     page.addCommits(details.commits());
-    page.html.append("</div><div id=\"divider\"></div><div class=\"status\">");
+    page.html.append("</div><div id=\"divider\"></div><div class=\"status\" tabindex=\"-1\">");
     page.addStatus(details);
     return page.html.append("</div></div>").append(PageScript.create(token, "overview.js")).append("</body></html>")
         .toString();

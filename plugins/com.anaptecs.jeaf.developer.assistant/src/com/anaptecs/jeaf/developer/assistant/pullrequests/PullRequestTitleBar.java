@@ -14,9 +14,7 @@ import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.jface.resource.ResourceLocator;
 import org.eclipse.jface.window.Window;
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.events.ControlListener;
 import org.eclipse.swt.layout.GridData;
-import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Label;
@@ -26,12 +24,10 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mer
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
 
 /**
- * Title of a pull request with buttons to review and merge it.
+ * Title of a pull request and below the buttons to review and merge it.
  */
 final class PullRequestTitleBar extends Composite {
   private static final int COMMENT_LINES = 6;
-
-  private static final int MIN_TITLE_WIDTH = 300;
 
   private final PullRequestSession session;
 
@@ -49,10 +45,6 @@ final class PullRequestTitleBar extends Composite {
 
   private final IAction refresh;
 
-  private final GridLayout layout;
-
-  private final ToolBar toolBar;
-
   PullRequestTitleBar( Composite parent, PullRequestSession session ) {
     super(parent, SWT.NONE);
     this.session = session;
@@ -62,18 +54,16 @@ final class PullRequestTitleBar extends Composite {
       // Bitbucket doesn't need a comment
       requestChanges.setText("Request Changes");
     }
-    layout = GridLayoutFactory.fillDefaults().margins(16, 6).spacing(16, 4).create();
-    setLayout(layout);
+    GridLayoutFactory.fillDefaults().margins(16, 6).spacing(0, 4).applyTo(this);
     Label title = new Label(this, SWT.WRAP);
     title.setFont(JFaceResources.getHeaderFont());
     // & would be a mnemonic
     title.setText((session.pullRequest().title() + " #" + session.pullRequest().number()).replace("&", "&&"));
     GridDataFactory.fillDefaults().align(SWT.FILL, SWT.CENTER).grab(true, false).applyTo(title);
-    toolBar = createToolBar();
+    ToolBar toolBar = createToolBar();
     // Texts are gray by default on macOS
     toolBar.setForeground(title.getForeground());
     GridDataFactory.fillDefaults().align(SWT.BEGINNING, SWT.CENTER).applyTo(toolBar);
-    addControlListener(ControlListener.controlResizedAdapter(event -> updateLayout()));
     session.addListener(this::updateButtons);
     updateButtons();
   }
@@ -87,22 +77,6 @@ final class PullRequestTitleBar extends Composite {
     }
     addDisposeListener(event -> manager.dispose());
     return manager.createControl(this);
-  }
-
-  /**
-   * Buttons are shown below the title if there is not enough space.
-   */
-  private void updateLayout( ) {
-    int columns = getSize().x >= toolBar.computeSize(SWT.DEFAULT, SWT.DEFAULT).x + MIN_TITLE_WIDTH ? 2 : 1;
-    if (columns != layout.numColumns) {
-      layout.numColumns = columns;
-      getDisplay().asyncExec(( ) -> {
-        if (!isDisposed()) {
-          getParent().layout();
-          layout();
-        }
-      });
-    }
   }
 
   private void updateButtons( ) {

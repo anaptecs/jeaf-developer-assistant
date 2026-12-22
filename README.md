@@ -5,7 +5,7 @@ Collection of tools that improve productivity when working with Eclipse.
 - **Pull Requests:** view with the open pull requests of all projects in the workspace, from GitHub and Bitbucket Data Center.
   Tabs show the pull requests waiting for your review, the ones created by you and all of them.
   Double-click opens a pull request in Eclipse. The context menu also opens it in the browser and checks out its branch.
-  The editor in Eclipse shows description, merge status, reviewers, builds, comments and commits on tab *Overview*. Drag the line between both columns to change their width, a double-click restores the default. Click the file of a comment to open it on tab *Changes*. Tab *Changes* shows the changed files in one column together with their comments.
+  The editor in Eclipse shows description, merge status, reviewers, builds, comments and commits on tab *Overview*. Drag the line between both columns to change their width, a double-click restores the default; both columns scroll separately. Click the file of a comment to open it on tab *Changes*. Tab *Changes* shows the changed files in one column together with their comments.
   *+* in front of a line adds a comment, drag it to comment on several lines. Comments are sent immediately or collected and sent together with the review. Type *@* to mention somebody.
   The buttons above the changes and *Navigate → Next / Previous* go to the next or previous difference, also in other files.
   Pull requests can also be approved and merged there, changes can be requested and the own review can be withdrawn.

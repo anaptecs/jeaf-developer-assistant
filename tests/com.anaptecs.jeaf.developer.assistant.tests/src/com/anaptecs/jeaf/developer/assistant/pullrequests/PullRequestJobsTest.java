@@ -221,7 +221,7 @@ class PullRequestJobsTest {
       open(server, uri -> Optional.of(new ServerLogin("user", "token")));
       IEditorPart editor = waitForEditor();
       CTabFolder tabs = tabs(editor);
-      ui(( ) -> tabs.getShell().setSize(1500, 1000));
+      ui(( ) -> tabs.getShell().setSize(1500, 600));
       Browser page = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
       String width = "Math.round(document.querySelector('.status').getBoundingClientRect().width)";
       String lines = "Math.max(...[...document.querySelectorAll('.status .list td')].map(cell => cell.getClientRects().length"
@@ -267,6 +267,26 @@ class PullRequestJobsTest {
       script(nextPage, "document.getElementById('divider').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
       assertNotEquals("300", script(nextPage, width));
       waitFor(( ) -> PullRequestOverview.getSettings().getInt(PullRequestOverview.STATUS_WIDTH) == 0, "Width was not reset");
+    }
+  }
+
+  @Test
+  void scrollColumnsSeparately( ) throws Exception {
+    try (FakeServer server = new FakeServer(request -> Response.ok(
+        details().replace("\"anna\"", "\"" + "somebody ".repeat(400).strip() + "\"").replace("First", "First<br>".repeat(100))))) {
+      open(server, uri -> Optional.of(new ServerLogin("user", "token")));
+      CTabFolder tabs = tabs(waitForEditor());
+      ui(( ) -> tabs.getShell().setSize(1500, 800));
+      Browser page = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
+      waitFor(page, "document.querySelector('.status')", "Details are not shown");
+      String position = "['.main', '.status'].map(column => document.querySelector(column).scrollTop) + ' ' + scrollY";
+      script(page, "[document.querySelector('.main').scrollTop = 50, scrollTo(0, 50)]");
+      assertEquals("50,0 0", script(page, position));
+      script(page, "document.querySelector('.status').scrollTop = 30");
+      assertEquals("50,30 0", script(page, position));
+      // Keys need a focused column
+      script(page, "dispatchEvent(new Event('focus'))");
+      assertEquals("main", script(page, "document.activeElement.className"));
     }
   }
 

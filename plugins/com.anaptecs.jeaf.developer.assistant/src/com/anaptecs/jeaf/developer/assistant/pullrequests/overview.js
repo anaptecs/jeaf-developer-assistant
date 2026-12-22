@@ -6,6 +6,13 @@ const MIN_WIDTH = 120;
 const divider = document.getElementById('divider');
 const columns = divider.parentElement;
 
+// Keys scroll the left column until the other one is clicked
+addEventListener('focus', () => {
+  if (document.activeElement === document.body) {
+    document.querySelector('.main').focus({ preventScroll: true });
+  }
+});
+
 /** New width or 0 if the divider was not moved. */
 let width = 0;
 
