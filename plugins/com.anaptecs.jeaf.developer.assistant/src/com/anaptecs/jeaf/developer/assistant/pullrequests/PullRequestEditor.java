@@ -1,6 +1,8 @@
 package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
 import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.jface.action.Action;
+import org.eclipse.jface.action.IAction;
 import org.eclipse.jface.layout.GridDataFactory;
 import org.eclipse.jface.layout.GridLayoutFactory;
 import org.eclipse.swt.SWT;
@@ -23,6 +25,12 @@ public final class PullRequestEditor extends EditorPart {
 
   private CTabFolder tabs;
 
+  private PullRequestChanges changes;
+
+  private final IAction nextDifference = createNavigation("Next Difference", 1);
+
+  private final IAction previousDifference = createNavigation("Previous Difference", -1);
+
   @Override
   public void init( IEditorSite site, IEditorInput input ) {
     setSite(site);
@@ -39,8 +47,35 @@ public final class PullRequestEditor extends EditorPart {
     tabs = new CTabFolder(parent, SWT.BOTTOM | SWT.FLAT);
     GridDataFactory.fillDefaults().grab(true, true).applyTo(tabs);
     addTab("Overview", new PullRequestOverview(tabs, session));
-    addTab("Changes", new PullRequestChanges(tabs, session, ((PullRequestEditorInput) getEditorInput()).files()));
+    changes = new PullRequestChanges(tabs, session, ((PullRequestEditorInput) getEditorInput()).files());
+    addTab("Changes", changes);
     tabs.setSelection(0);
+  }
+
+  /**
+   * @param step 1 for the next and -1 for the previous difference.
+   */
+  private IAction createNavigation( String text, int step ) {
+    return new Action(text) {
+      @Override
+      public void run( ) {
+        if (tabs.getSelection().getControl() == changes) {
+          changes.showDifference(step);
+        }
+        else {
+          tabs.setSelection(1);
+          setFocus();
+        }
+      }
+    };
+  }
+
+  IAction getNextDifference( ) {
+    return nextDifference;
+  }
+
+  IAction getPreviousDifference( ) {
+    return previousDifference;
   }
 
   private void addTab( String title, Control control ) {

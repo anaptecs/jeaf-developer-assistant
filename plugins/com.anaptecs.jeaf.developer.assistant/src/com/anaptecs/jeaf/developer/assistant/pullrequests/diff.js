@@ -54,7 +54,10 @@ function createEditor(editor) {
   const text = node.querySelector('textarea');
   text.value = editor.text;
   text.placeholder = 'Comment (Markdown)';
-  text.addEventListener('input', () => updateButtons(node));
+  text.addEventListener('input', () => {
+    updateButtons(node);
+    searchPeople(text);
+  });
   updateButtons(node);
   return node;
 }
@@ -102,7 +105,7 @@ function openEditor(editor, focus) {
       lastRow(line).after(row);
     }
     else if (editor.kind === 'reply') {
-      threadNode(editor.thread)?.querySelector('.actions').before(node);
+      threadNode(editor.thread)?.querySelector('[data-act=reply]').parentElement.before(node);
     }
     else {
       commentNode(editor.comment)?.append(node);
@@ -150,6 +153,185 @@ function anchor(start, end) {
   const startSide = first.matches('.removed') ? 'OLD' : first.matches('.added') ? 'NEW' : side;
   const number = (row, version) => Number(version === 'OLD' ? row.dataset.old : row.dataset.new);
   return { startSide, startLine: number(first, startSide), side, line: number(last, side) };
+}
+
+/* Differences */
+
+/** Index of the difference that was shown last. */
+let current = -1;
+
+/** Changed lines that follow each other. */
+function differences() {
+  const all = [];
+  let previousChanged = false;
+  for (const line of lines()) {
+    const changed = !line.matches('.unchanged');
+    if (changed && previousChanged) {
+      all.at(-1).push(line);
+    }
+    else if (changed) {
+      all.push([line]);
+    }
+    previousChanged = changed;
+  }
+  return all;
+}
+
+const topOf = rows => rows[0].getBoundingClientRect().top;
+const bottomOf = rows => rows.at(-1).getBoundingClientRect().bottom;
+
+/**
+ * Shows the next (1) or previous (-1) difference.
+ * @param fromEdge Start with the first or last difference instead of the current position.
+ * @return false if there are no further differences.
+ */
+function showDifference(step, fromEdge) {
+  const all = differences();
+  let next;
+  if (fromEdge) {
+    next = step > 0 ? 0 : all.length - 1;
+  }
+  else if (all[current] && bottomOf(all[current]) > 0 && topOf(all[current]) < innerHeight) {
+    next = current + step;
+  }
+  else if (step > 0) {
+    next = all.findIndex(rows => topOf(rows) >= 0);
+  }
+  else {
+    next = all.filter(rows => topOf(rows) < 0).length - 1;
+  }
+  if (!all[next]) {
+    return false;
+  }
+  current = next;
+  document.querySelectorAll('tr.current').forEach(row => row.classList.remove('current'));
+  all[next].forEach(row => row.classList.add('current'));
+  const height = bottomOf(all[next]) - topOf(all[next]);
+  // Large differences start at the top
+  scrollBy(0, topOf(all[next]) - Math.max(Math.min(60, innerHeight / 3), (innerHeight - height) / 2));
+  return true;
+}
+
+/* People */
+
+/** Mention that is typed at the moment: text field, position behind the @, query, found people and selected one. */
+let mention = null;
+
+function searchPeople(text) {
+  const before = text.value.slice(0, text.selectionStart);
+  const match = /(?:^|[^\p{L}\p{N}_@.\/-])@([\p{L}\p{N}_.-]*)$/u.exec(before);
+  if (!match) {
+    closePeople();
+    return;
+  }
+  const [, query] = match;
+  mention = { people: [], ...mention, text, start: before.length - query.length, query };
+  send('people', { query });
+}
+
+/** Called by Eclipse, once for the pull request and once for all users. */
+function showPeople(query, people, message) {
+  if (mention?.query !== query) {
+    return;
+  }
+  const selected = mention.people[mention.selected]?.login;
+  document.getElementById('people')?.remove();
+  mention.people = people;
+  mention.selected = Math.max(0, people.findIndex(person => person.login === selected));
+  if (!people.length && !message) {
+    return;
+  }
+  const list = element('<div id="people"></div>');
+  for (const person of people) {
+    const entry = element('<div class="person"><b></b> <span class="muted"></span></div>');
+    entry.querySelector('b').textContent = person.login;
+    entry.querySelector('span').textContent = person.name;
+    list.append(entry);
+  }
+  if (message) {
+    const entry = element('<div class="muted"></div>');
+    entry.textContent = message;
+    list.append(entry);
+  }
+  const { left, top } = position(mention.text, mention.start - 1);
+  Object.assign(list.style, { left: `${left}px`, top: `${top}px` });
+  document.body.append(list);
+  selectPerson(mention.selected);
+  list.scrollIntoView({ block: 'nearest' });
+}
+
+/** Position below a character of a text field, calculated with a copy because the browser doesn't provide it. */
+function position(text, index) {
+  const style = getComputedStyle(text);
+  const copy = document.createElement('div');
+  for (const name of ['boxSizing', 'width', 'padding', 'border', 'font']) {
+    copy.style[name] = style[name];
+  }
+  Object.assign(copy.style,
+    { position: 'absolute', top: 0, left: 0, visibility: 'hidden', whiteSpace: 'pre-wrap', overflowWrap: 'break-word' });
+  const marker = document.createElement('span');
+  marker.textContent = '@';
+  copy.append(text.value.slice(0, index), marker);
+  document.body.append(copy);
+  const field = text.getBoundingClientRect();
+  const result = { left: field.left + scrollX + marker.offsetLeft,
+    top: field.top + scrollY + marker.offsetTop + marker.offsetHeight - text.scrollTop };
+  copy.remove();
+  return result;
+}
+
+function selectPerson(index) {
+  const count = mention.people.length;
+  mention.selected = count ? (index + count) % count : 0;
+  document.querySelectorAll('.person').forEach((node, i) => node.classList.toggle('selected', i === mention.selected));
+}
+
+function insertPerson(index) {
+  const { text, start, query, people } = mention;
+  closePeople();
+  text.focus();
+  text.setSelectionRange(start, start + query.length);
+  // Can be undone, contrary to a new value
+  document.execCommand('insertText', false, people[index].login + ' ');
+}
+
+function closePeople() {
+  mention = null;
+  document.getElementById('people')?.remove();
+}
+
+/** @return true if the key was used for the list. */
+function handlePeopleKey(event) {
+  if (!document.getElementById('people') || event.isComposing) {
+    return false;
+  }
+  if (event.key === 'Escape') {
+    closePeople();
+    return true;
+  }
+  if (!mention.people.length || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
+    return false;
+  }
+  switch (event.key) {
+    case 'ArrowDown':
+      selectPerson(mention.selected + 1);
+      return true;
+    case 'ArrowUp':
+      selectPerson(mention.selected - 1);
+      return true;
+    case 'Enter':
+    case 'Tab':
+      insertPerson(mention.selected);
+      return true;
+    case 'ArrowLeft':
+    case 'ArrowRight':
+    case 'Home':
+    case 'End':
+      closePeople();
+      return false;
+    default:
+      return false;
+  }
 }
 
 /* Called by Eclipse */
@@ -220,6 +402,16 @@ function markLines() {
 const index = row => lines().indexOf(row);
 
 document.addEventListener('mousedown', event => {
+  if (event.target.closest('#people')) {
+    // Text field keeps the focus
+    event.preventDefault();
+    const entry = event.target.closest('.person');
+    if (entry) {
+      insertPerson([...document.querySelectorAll('.person')].indexOf(entry));
+    }
+    return;
+  }
+  closePeople();
   const button = event.target.closest('button.add');
   if (button) {
     event.preventDefault();
@@ -288,7 +480,13 @@ document.addEventListener('click', event => {
   }
 });
 
+document.addEventListener('focusout', closePeople);
+
 document.addEventListener('keydown', event => {
+  if (handlePeopleKey(event)) {
+    event.preventDefault();
+    return;
+  }
   const editor = event.target.closest('.editor');
   if (editor && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
     editor.querySelector('button.primary:not(:disabled)')?.click();

@@ -62,6 +62,8 @@ final class BitbucketServer implements PullRequestServer {
 
   private static final int COMMITS_PER_REQUEST = 100;
 
+  private static final int MAX_PEOPLE = 10;
+
   private final JsonClient client;
 
   private final URI server;
@@ -180,7 +182,7 @@ final class BitbucketServer implements PullRequestServer {
           toMyReview(details, login), get(mergeability, new Mergeability(MergeState.UNKNOWN, List.of()), "Merge", problems),
           get(mergeOptions, null, "Merge options", problems),
           get(checks, List.of(), "Builds", problems), allThreads,
-          get(commits, List.of(), "Commits", problems), reviewStarted, problems);
+          get(commits, List.of(), "Commits", problems), toPeople(details), reviewStarted, problems);
     }
     finally {
       executor.shutdownNow();
@@ -449,6 +451,31 @@ final class BitbucketServer implements PullRequestServer {
       reviewers.add(new Reviewer(displayName(reviewer.getAsJsonObject("user")), toReviewStatus(reviewer)));
     }
     return reviewers;
+  }
+
+  /**
+   * Authors of comments are participants.
+   */
+  private static List<Person> toPeople( JsonObject details ) {
+    List<JsonObject> participants = new ArrayList<>();
+    if (details.get("author") instanceof JsonObject author) {
+      participants.add(author);
+    }
+    participants.addAll(objects(details, "reviewers"));
+    participants.addAll(objects(details, "participants"));
+    return participants.stream().map(participant -> toPerson(participant.getAsJsonObject("user"))).distinct().toList();
+  }
+
+  private static Person toPerson( JsonObject user ) {
+    return new Person(JsonClient.text(user, "name"), displayName(user));
+  }
+
+  @Override
+  public List<Person> findPeople( PullRequest pullRequest, String query, ServerLogin login )
+    throws IOException, InterruptedException {
+    JsonObject page = client.get(URI.create(server + API + "users?filter=" + encode(query) + "&limit=" + MAX_PEOPLE),
+        login.asBasic());
+    return objects(page, "values").stream().map(BitbucketServer::toPerson).toList();
   }
 
   private static ReviewStatus toReviewStatus( JsonObject participant ) {

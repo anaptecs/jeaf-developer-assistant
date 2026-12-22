@@ -132,6 +132,12 @@ final class PullRequestLoader {
         logins.get(repository.server()));
   }
 
+  List<Person> findPeople( PullRequest pullRequest, String query ) throws IOException, InterruptedException {
+    RemoteRepository repository = pullRequest.repository();
+    return connect(repository.server(), repository.serverType()).findPeople(pullRequest, query,
+        logins.get(repository.server()));
+  }
+
   interface Change {
     void run( PullRequestServer server, ServerLogin login ) throws IOException, InterruptedException;
   }

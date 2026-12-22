@@ -248,6 +248,8 @@ class GitHubServerTest {
           List.of(new Comment("C1", "ben", true, false, Instant.parse("2026-12-20T09:00:00Z"), "<p>Why?</p>", "Why?"),
               new Comment("C2", "jane", false, false, Instant.parse("2026-12-20T10:00:00Z"), "<p>Fixed</p>", "Fixed"))),
           details.threads().get(1));
+      // Neither the team nor the deleted account
+      assertEquals(List.of("jane", "anna", "ben", "carl"), details.people().stream().map(Person::login).toList());
       assertFalse(details.reviewStarted());
       // Newest first
       assertEquals(List.of("bbb", "aaa"), details.commits().stream().map(Commit::id).toList());
@@ -351,6 +353,19 @@ class GitHubServerTest {
         change(server -> server.resolve(PULL_REQUEST, "T1", true, LOGIN), "CLEAN", null, null));
     assertEquals(List.of("unresolveReviewThread {\"threadId\":\"T1\"}"),
         change(server -> server.resolve(PULL_REQUEST, "T1", false, LOGIN), "CLEAN", null, null));
+  }
+
+  @Test
+  void people( ) throws Exception {
+    try (FakeServer server = new FakeServer(request -> Response.ok("""
+        { "data": { "repository": { "mentionableUsers": { "nodes": [
+          { "login": "jane", "name": "Jane Doe" }, { "login": "janet", "name": null } ] } } } }
+        """))) {
+      assertEquals(List.of(new Person("jane", "Jane Doe"), new Person("janet", "")),
+          new GitHubServer(new JsonClient(), server.uri()).findPeople(PULL_REQUEST, "jan", LOGIN));
+      assertTrue(server.requests.get(0).body()
+          .contains("\"variables\":{\"owner\":\"anaptecs\",\"name\":\"a\",\"query\":\"jan\"}"));
+    }
   }
 
   @Test

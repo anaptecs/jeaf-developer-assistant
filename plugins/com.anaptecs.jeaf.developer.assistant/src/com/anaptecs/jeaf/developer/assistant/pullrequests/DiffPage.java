@@ -36,20 +36,12 @@ final class DiffPage {
    * @param token Secret of the page. Links in comments don't know it, so they can't call Eclipse.
    * @param everyLine <code>true</code> if the server accepts comments on all lines and not only close to changes.
    */
-  static String create( ChangedFile file, UnifiedDiff diff, String token, boolean everyLine, Colors colors ) {
+  static String create( UnifiedDiff diff, String token, boolean everyLine, Colors colors ) {
     StringBuilder html = new StringBuilder();
     html.append("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"")
         .append(PullRequestPage.CONTENT_SECURITY_POLICY).append("; script-src 'nonce-").append(token)
         .append("'\"><style>").append(PullRequestPage.style(colors)).append(resource("diff.css"))
-        .append("</style></head><body><header><a href=\"#\" data-act=\"open\" title=\"Open the file in an editor\">")
-        .append(PullRequestPage.escape(file.path())).append("</a>");
-    if (!file.kind().isEmpty()) {
-      html.append(" <span class=\"badge\">").append(file.kind()).append("</span>");
-    }
-    if (!file.previousPath().equals(file.path())) {
-      html.append(" <span class=\"muted\">from ").append(PullRequestPage.escape(file.previousPath())).append("</span>");
-    }
-    html.append("</header><div id=\"notice\" class=\"problem\"></div><div id=\"top\"></div>");
+        .append("</style></head><body><div id=\"notice\" class=\"problem\"></div><div id=\"top\"></div>");
     if (diff.message() != null) {
       html.append("<div class=\"notice muted\">").append(diff.message()).append("</div>");
     }

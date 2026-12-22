@@ -13,12 +13,13 @@ import java.util.stream.Collectors;
  * @param myReview Review of the user or <code>null</code> if the user has neither approved nor requested changes.
  * @param mergeOptions <code>null</code> if the options could not be loaded.
  * @param commits Commits, newest first.
+ * @param people Author, reviewers and authors of comments, without teams and deleted accounts.
  * @param reviewStarted <code>true</code> if the user has collected comments that are not visible to others yet.
  * @param problems Messages about details that are missing or incomplete.
  */
 record PullRequestDetails(Instant created, String description, String headCommit, List<Reviewer> reviewers,
     ReviewStatus myReview, Mergeability mergeability, MergeOptions mergeOptions, List<Check> checks,
-    List<CommentThread> threads, List<Commit> commits, boolean reviewStarted, List<String> problems) {
+    List<CommentThread> threads, List<Commit> commits, List<Person> people, boolean reviewStarted, List<String> problems) {
 
   /**
    * @return <code>true</code> if the pull request is neither merged nor closed.

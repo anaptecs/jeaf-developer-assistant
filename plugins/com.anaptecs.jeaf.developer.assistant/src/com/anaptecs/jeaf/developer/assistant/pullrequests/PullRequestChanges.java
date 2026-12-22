@@ -4,17 +4,27 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import org.eclipse.compare.CompareConfiguration;
+import org.eclipse.compare.CompareUI;
+import org.eclipse.compare.structuremergeviewer.Differencer;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.jobs.Job;
+import org.eclipse.jface.action.Action;
+import org.eclipse.jface.action.IAction;
+import org.eclipse.jface.action.ToolBarManager;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.layout.GridDataFactory;
 import org.eclipse.jface.layout.GridLayoutFactory;
+import org.eclipse.jface.resource.ImageDescriptor;
+import org.eclipse.jface.resource.ResourceLocator;
 import org.eclipse.jface.viewers.DelegatingStyledCellLabelProvider;
 import org.eclipse.jface.viewers.DelegatingStyledCellLabelProvider.IStyledLabelProvider;
 import org.eclipse.jface.viewers.ITreeContentProvider;
@@ -25,9 +35,14 @@ import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.SWTException;
 import org.eclipse.swt.browser.ProgressListener;
+import org.eclipse.swt.custom.CLabel;
 import org.eclipse.swt.custom.SashForm;
+import org.eclipse.swt.custom.ViewForm;
+import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Control;
+import org.eclipse.swt.widgets.Link;
 import org.eclipse.ui.ISharedImages;
 import org.eclipse.ui.PlatformUI;
 
@@ -52,6 +67,11 @@ final class PullRequestChanges extends Composite {
 
   private static final Gson GSON = new Gson();
 
+  /**
+   * Avoids a request for every typed letter.
+   */
+  private static final int SEARCH_DELAY_MILLIS = 250;
+
   private final PullRequestSession session;
 
   /**
@@ -61,7 +81,36 @@ final class PullRequestChanges extends Composite {
 
   private final PageBrowser page;
 
+  /**
+   * Provides the icons for added and deleted files.
+   */
+  private final CompareConfiguration icons = new CompareConfiguration();
+
+  /**
+   * Files in the order of the tree.
+   */
+  private List<ChangedFile> files = List.of();
+
+  private Link nameLink;
+
+  private CLabel description;
+
   private ChangedFile file;
+
+  /**
+   * <code>true</code> until the selected file or a message is shown.
+   */
+  private boolean loading;
+
+  /**
+   * Shows the first (1) or last (-1) difference after the file is loaded, 0 to start at the top.
+   */
+  private int startDifference;
+
+  /**
+   * Last search for people or <code>null</code>.
+   */
+  private Job peopleSearch;
 
   /**
    * <code>null</code> until the changes of the file are loaded.
@@ -85,13 +134,14 @@ final class PullRequestChanges extends Composite {
    */
   private final Map<ChangedFile, JsonArray> editors = new HashMap<>();
 
-  PullRequestChanges( Composite parent, PullRequestSession session, Loaded<List<ChangedFile>> files ) {
+  PullRequestChanges( Composite parent, PullRequestSession session, Loaded<List<ChangedFile>> loadedFiles ) {
     super(parent, SWT.NONE);
     this.session = session;
     GridLayoutFactory.fillDefaults().applyTo(this);
-    if (files.error() != null || files.value().isEmpty()) {
+    addDisposeListener(event -> icons.dispose());
+    if (loadedFiles.error() != null || loadedFiles.value().isEmpty()) {
       page = new PageBrowser(this, null);
-      page.showMessage(files.error() != null ? "Unable to load the changes: " + files.error()
+      page.showMessage(loadedFiles.error() != null ? "Unable to load the changes: " + loadedFiles.error()
           : "The pull request contains no changes.");
       GridDataFactory.fillDefaults().grab(true, true).applyTo(page);
       return;
@@ -100,13 +150,18 @@ final class PullRequestChanges extends Composite {
     SashForm sash = new SashForm(this, SWT.HORIZONTAL);
     GridDataFactory.fillDefaults().grab(true, true).applyTo(sash);
     tree = createTree(sash);
-    page = new PageBrowser(sash, this::receive);
+    ViewForm frame = new ViewForm(sash, SWT.BORDER);
+    frame.setTopLeft(createTitle(frame));
+    frame.setTopRight(createToolBar(frame));
+    page = new PageBrowser(frame, this::receive);
+    frame.setContent(page);
     sash.setWeights(1, 4);
     if (page.getBrowser() != null) {
       page.getBrowser().addProgressListener(ProgressListener.completedAdapter(event -> initialize()));
     }
     updateThreads();
-    List<Folder> folders = createFolders(files.value());
+    List<Folder> folders = createFolders(loadedFiles.value());
+    files = folders.stream().flatMap(folder -> folder.files().stream()).toList();
     tree.setInput(folders);
     tree.expandAll();
     tree.addSelectionChangedListener(event -> {
@@ -114,7 +169,7 @@ final class PullRequestChanges extends Composite {
         select(selected);
       }
     });
-    tree.setSelection(new StructuredSelection(folders.get(0).files().get(0)));
+    tree.setSelection(new StructuredSelection(files.get(0)));
     session.addListener(this::updateThreads);
   }
 
@@ -123,6 +178,62 @@ final class PullRequestChanges extends Composite {
     files.forEach(changedFile -> folders.computeIfAbsent(changedFile.folder(), name -> new ArrayList<>())
         .add(changedFile));
     return folders.entrySet().stream().map(entry -> new Folder(entry.getKey(), entry.getValue())).toList();
+  }
+
+  private Control createTitle( Composite parent ) {
+    Composite title = new Composite(parent, SWT.NONE);
+    GridLayoutFactory.fillDefaults().numColumns(2).margins(8, 3).applyTo(title);
+    nameLink = new Link(title, SWT.NONE);
+    nameLink.setToolTipText("Open the file in an editor");
+    nameLink.addSelectionListener(SelectionListener.widgetSelectedAdapter(event -> LocalFiles.open(file, 0)));
+    GridDataFactory.fillDefaults().align(SWT.BEGINNING, SWT.CENTER).applyTo(nameLink);
+    description = new CLabel(title, SWT.NONE);
+    GridDataFactory.fillDefaults().align(SWT.FILL, SWT.CENTER).grab(true, false).applyTo(description);
+    return title;
+  }
+
+  private Control createToolBar( Composite parent ) {
+    ToolBarManager toolBar = new ToolBarManager(SWT.FLAT);
+    toolBar.add(createNavigation("Next Difference", "next_diff_nav", 1));
+    toolBar.add(createNavigation("Previous Difference", "prev_diff_nav", -1));
+    addDisposeListener(event -> toolBar.dispose());
+    return toolBar.createControl(parent);
+  }
+
+  /**
+   * @param icon Icon of the compare editor.
+   */
+  private IAction createNavigation( String text, String icon, int step ) {
+    ImageDescriptor image = ResourceLocator
+        .imageDescriptorFromBundle(CompareUI.PLUGIN_ID, "icons/full/elcl16/" + icon + ".png").orElseThrow();
+    return new Action(text, image) {
+      @Override
+      public void run( ) {
+        showDifference(step);
+      }
+    };
+  }
+
+  /**
+   * Continues with the next file after the last difference.
+   *
+   * @param step 1 for the next and -1 for the previous difference.
+   */
+  void showDifference( int step ) {
+    if (loading || file == null || pageLoaded && evaluateDifference(step, false)) {
+      return;
+    }
+    int next = files.indexOf(file) + step;
+    if (next < 0 || next >= files.size()) {
+      getDisplay().beep();
+      return;
+    }
+    tree.setSelection(new StructuredSelection(files.get(next)), true);
+    startDifference = step;
+  }
+
+  private boolean evaluateDifference( int step, boolean fromEdge ) {
+    return Boolean.TRUE.equals(evaluate("return showDifference(" + step + ", " + fromEdge + ");"));
   }
 
   private TreeViewer createTree( Composite parent ) {
@@ -143,7 +254,10 @@ final class PullRequestChanges extends Composite {
 
       @Override
       public Object getParent( Object element ) {
-        return null;
+        return element instanceof ChangedFile child
+            ? ((List<?>) viewer.getInput()).stream().map(Folder.class::cast)
+                .filter(folder -> !folder.name().isEmpty() && folder.files().contains(child)).findFirst().orElse(null)
+            : null;
       }
 
       @Override
@@ -163,7 +277,8 @@ final class PullRequestChanges extends Composite {
       }
       ChangedFile changedFile = (ChangedFile) element;
       StyledString text = new StyledString(changedFile.name());
-      if (!changedFile.kind().isEmpty()) {
+      // Other changes are shown by the icon
+      if (!changedFile.path().equals(changedFile.previousPath())) {
         text.append(" " + changedFile.kind(), StyledString.QUALIFIER_STYLER);
       }
       long comments = threads.stream().filter(thread -> DiffPage.belongsTo(thread, changedFile))
@@ -176,8 +291,16 @@ final class PullRequestChanges extends Composite {
 
     @Override
     public Image getImage( Object element ) {
-      return element instanceof ChangedFile changedFile ? FileIcons.get(changedFile.name())
-          : PlatformUI.getWorkbench().getSharedImages().getImage(ISharedImages.IMG_OBJ_FOLDER);
+      if (element instanceof ChangedFile changedFile) {
+        return icons.getImage(FileIcons.get(changedFile.name()), switch (changedFile.entry().getChangeType()) {
+          case ADD -> Differencer.ADDITION;
+          case DELETE -> Differencer.DELETION;
+          default -> Differencer.NO_CHANGE;
+        });
+      }
+      // All icons of a tree need the same width
+      return icons.getImage(PlatformUI.getWorkbench().getSharedImages().getImage(ISharedImages.IMG_OBJ_FOLDER),
+          Differencer.NO_CHANGE);
     }
   }
 
@@ -189,7 +312,10 @@ final class PullRequestChanges extends Composite {
     file = newFile;
     diff = null;
     pageLoaded = false;
+    loading = true;
+    startDifference = 0;
     token = "";
+    showTitle();
     Job job = Job.create("Loading changes of " + newFile.name(), monitor -> {
       Loaded<UnifiedDiff> loaded = Loaded.of(newFile::createDiff);
       PlatformUI.getWorkbench().getDisplay().asyncExec(( ) -> {
@@ -204,17 +330,28 @@ final class PullRequestChanges extends Composite {
     job.schedule();
   }
 
+  private void showTitle( ) {
+    // & would be a mnemonic
+    nameLink.setText("<a>" + file.name().replace("&", "&&") + "</a>");
+    String kind = file.path().equals(file.previousPath()) ? file.kind() : file.kind() + " from " + file.previousPath();
+    description.setText(Stream.of(file.folder(), kind).filter(text -> !text.isEmpty())
+        .collect(Collectors.joining(" – ")).replace("&", "&&"));
+    description.setToolTipText(file.path());
+    nameLink.getParent().layout();
+  }
+
   private void show( Loaded<UnifiedDiff> loaded ) {
     if (loaded.error() != null) {
+      loading = false;
       page.showMessage("Unable to load the changes: " + loaded.error());
       return;
     }
     diff = loaded.value();
     token = UUID.randomUUID().toString().replace("-", "");
     String newToken = token;
-    ChangedFile newFile = file;
     UnifiedDiff newDiff = diff;
-    page.showPage(colors -> DiffPage.create(newFile, newDiff, newToken, !session.isGitHub(), colors));
+    loading = page.getBrowser() != null;
+    page.showPage(colors -> DiffPage.create(newDiff, newToken, !session.isGitHub(), colors));
   }
 
   /**
@@ -231,6 +368,10 @@ final class PullRequestChanges extends Composite {
     JsonArray saved = editors.remove(file);
     if (saved != null) {
       call("restoreEditors", saved);
+    }
+    loading = false;
+    if (startDifference != 0) {
+      evaluateDifference(startDifference, true);
     }
   }
 
@@ -331,8 +472,49 @@ final class PullRequestChanges extends Composite {
         boolean resolved = message.get("resolved").getAsBoolean();
         change("Changing comment of", ( server, login ) -> server.resolve(pullRequest, thread, resolved, login), false);
       }
+      case "people" -> findPeople(JsonClient.text(message, "query"));
       case "open" -> LocalFiles.open(file, message.get("line").getAsInt());
       default -> throw new IllegalArgumentException(message.toString());
+    }
+  }
+
+  /**
+   * Shows the people of the pull request and adds other users as soon as the server has answered.
+   */
+  private void findPeople( String query ) {
+    if (peopleSearch != null) {
+      peopleSearch.cancel();
+    }
+    PullRequestDetails details = session.details().value();
+    Map<String, Person> people = new LinkedHashMap<>();
+    if (details != null) {
+      details.people().stream().filter(person -> person.matches(query))
+          .forEach(person -> people.put(person.login(), person));
+    }
+    showPeople(query, people, query.isEmpty() ? "" : "Searching...");
+    if (query.isEmpty()) {
+      return;
+    }
+    peopleSearch = Job.create("Searching people", monitor -> {
+      Loaded<List<Person>> found = Loaded.of(( ) -> session.findPeople(query));
+      PlatformUI.getWorkbench().getDisplay().asyncExec(( ) -> {
+        if (isDisposed() || monitor.isCanceled()) {
+          return;
+        }
+        if (found.error() == null) {
+          found.value().forEach(person -> people.put(person.login(), person));
+        }
+        showPeople(query, people, found.error() == null ? "" : "Unable to search: " + found.error());
+      });
+      return Status.OK_STATUS;
+    });
+    peopleSearch.setSystem(true);
+    peopleSearch.schedule(SEARCH_DELAY_MILLIS);
+  }
+
+  private void showPeople( String query, Map<String, Person> people, String message ) {
+    if (pageLoaded) {
+      call("showPeople", GSON.toJsonTree(query), GSON.toJsonTree(people.values()), GSON.toJsonTree(message));
     }
   }
 

@@ -15,6 +15,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
+import org.eclipse.compare.CompareConfiguration;
+import org.eclipse.compare.structuremergeviewer.Differencer;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IProjectDescription;
@@ -22,6 +24,7 @@ import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.jface.action.IAction;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.jgit.api.Git;
@@ -37,11 +40,15 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Text;
+import org.eclipse.swt.widgets.ToolBar;
 import org.eclipse.swt.widgets.Tree;
 import org.eclipse.swt.widgets.TreeItem;
 import org.eclipse.ui.IEditorPart;
+import org.eclipse.ui.IEditorSite;
 import org.eclipse.ui.ISharedImages;
 import org.eclipse.ui.PlatformUI;
+import org.eclipse.ui.actions.ActionFactory;
+import org.eclipse.ui.intro.IIntroManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -94,8 +101,21 @@ class PullRequestJobsTest {
     project.open(null);
   }
 
+  /**
+   * The welcome page would cover the editors, so that their pages have no height.
+   */
+  @BeforeEach
+  void closeWelcomePage( ) {
+    ui(( ) -> {
+      IIntroManager welcome = PlatformUI.getWorkbench().getIntroManager();
+      welcome.closeIntro(welcome.getIntro());
+    });
+  }
+
   @AfterEach
   void deleteProject( ) throws Exception {
+    // Also after failed tests
+    ui(( ) -> PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage().closeAllEditors(false));
     project.delete(IResource.NEVER_DELETE_PROJECT_CONTENT, null);
     clone.close();
   }
@@ -137,6 +157,12 @@ class PullRequestJobsTest {
         assertEquals(List.of("Hello.java (2)"),
             Stream.of(files.getItem(0).getItems()).map(TreeItem::getText).toList());
         assertEquals("Hello.java (2)", files.getSelection()[0].getText());
+        CompareConfiguration icons = new CompareConfiguration();
+        assertSame(icons.getImage(FileIcons.get("Hello.java"), Differencer.NO_CHANGE),
+            files.getItem(0).getItem(0).getImage());
+        assertSame(icons.getImage(FileIcons.get("Added.txt"), Differencer.ADDITION),
+            files.getItem(1).getItem(0).getImage());
+        icons.dispose();
       });
       Browser overview = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
       waitFor(( ) -> overview.getText().contains("<b>Important</b> change"), "Details are not shown");
@@ -222,7 +248,7 @@ class PullRequestJobsTest {
 
       // Text is kept while another file is shown
       select(tabs, 1);
-      waitFor(page, "document.querySelector('header').textContent.includes('Added.txt')", "File is not shown");
+      waitFor(page, "document.querySelector('td.code')?.textContent === 'added'", "File is not shown");
       assertEquals("0", script(page, "String(document.querySelectorAll('.editor').length)"));
       select(tabs, 0);
       waitFor(page, "document.querySelector('.editor textarea')?.value === '50% + \u00fc\\n<b>\\\\'", "Text is missing");
@@ -237,6 +263,91 @@ class PullRequestJobsTest {
       assertEquals("Why?", script(page, "document.querySelector('.editor textarea').value"));
       close(editor);
     }
+  }
+
+  @Test
+  void navigateDifferences( ) throws Exception {
+    try (FakeServer server = new FakeServer(request -> Response.ok(details()))) {
+      open(server, uri -> Optional.of(new ServerLogin("user", "token")));
+      IEditorPart editor = waitForEditor();
+      CTabFolder tabs = tabs(editor);
+      Browser page = getInUI(( ) -> find(tabs.getItem(1).getControl(), Browser.class, browser -> true));
+      // Same action as the menu Navigate and its key
+      IAction next = getInUI(( ) -> ((IEditorSite) editor.getSite()).getActionBars()
+          .getGlobalActionHandler(ActionFactory.NEXT.getId()));
+      ui(next::run);
+      assertEquals(1, getInUI(tabs::getSelectionIndex));
+      waitFor(page, "document.querySelectorAll('tr.comments .comment').length === 2", "Comments are not shown");
+      String marked = "[...document.querySelectorAll('tr.current td.code')].map(cell => cell.textContent.trim()).join('|')";
+      assertEquals("", script(page, marked));
+      ui(next::run);
+      assertEquals("int a = 1;|int a = 2;|int b = 3;", script(page, marked));
+
+      // Next file with the button
+      clickToolItem(tabs, "Next Difference");
+      waitFor(page, marked + " === 'added'", "Next file is not shown");
+      clickToolItem(tabs, "Next Difference");
+      assertEquals("added", script(page, marked));
+      clickToolItem(tabs, "Previous Difference");
+      waitFor(page, marked + ".startsWith('int a')", "Previous file is not shown");
+      close(editor);
+    }
+  }
+
+  private static void clickToolItem( CTabFolder tabs, String text ) {
+    ui(( ) -> Stream.of(find(tabs.getItem(1).getControl(), ToolBar.class, bar -> true).getItems())
+        .filter(item -> text.equals(item.getToolTipText())).findFirst().orElseThrow()
+        .notifyListeners(SWT.Selection, new Event()));
+  }
+
+  @Test
+  void mentionPeople( ) throws Exception {
+    AtomicReference<String> answer = new AtomicReference<>("{\"data\":{\"repository\":{\"mentionableUsers\":{\"nodes\":["
+        + "{\"login\":\"berta\",\"name\":\"<b>Berta</b>\"},{\"login\":\"ben\",\"name\":\"Ben Smith\"}]}}}}");
+    try (FakeServer server = new FakeServer(
+        request -> Response.ok(request.body().contains("mentionableUsers") ? answer.get() : details()))) {
+      open(server, uri -> Optional.of(new ServerLogin("user", "token")));
+      IEditorPart editor = waitForEditor();
+      CTabFolder tabs = tabs(editor);
+      ui(( ) -> tabs.setSelection(1));
+      Browser page = getInUI(( ) -> find(tabs.getItem(1).getControl(), Browser.class, browser -> true));
+      waitFor(page, "document.querySelectorAll('tr.comments .comment').length === 2", "Comments are not shown");
+      // Conversation is resolved
+      script(page, "document.querySelector('details').open = true");
+      script(page, "document.querySelector('[data-act=reply]').click()");
+      // Below all comments
+      assertEquals("true", script(page, "document.querySelector('.comment.reply').nextElementSibling.matches('.editor')"));
+      String people = "[...document.querySelectorAll('#people div')].map(entry => entry.textContent.trim()).join('|')";
+
+      // Only the people of the pull request
+      write(page, "Hello @");
+      waitFor(page, people + " === 'jane|anna|ben|carl'", "People are not shown");
+      write(page, "mail@");
+      assertEquals("", script(page, people));
+      assertEquals(0, server.requests.stream().filter(request -> request.body().contains("mentionableUsers")).count());
+
+      write(page, "Hello @be");
+      waitFor(page, people + " === 'ben Ben Smith|berta <b>Berta</b>'", "Users of the server are not shown");
+      press(page, "ArrowDown");
+      press(page, "Enter");
+      assertEquals("Hello @berta ", script(page, "document.querySelector('.editor textarea').value"));
+      assertEquals("", script(page, people));
+
+      write(page, "@be");
+      waitFor(page, people + ".startsWith('ben')", "People are not shown");
+      press(page, "Escape");
+      assertEquals("", script(page, people));
+
+      answer.set("{\"data\":{\"repository\":null},\"errors\":[{\"path\":[\"repository\"],\"message\":\"Not allowed\"}]}");
+      write(page, "@x");
+      waitFor(page, people + " === 'Unable to search: Not allowed'", "Error is not shown");
+      close(editor);
+    }
+  }
+
+  private static void press( Browser page, String key ) throws Exception {
+    script(page, "document.querySelector('.editor textarea').dispatchEvent("
+        + "new KeyboardEvent('keydown', { key: '" + key + "', bubbles: true, cancelable: true }))");
   }
 
   @Test

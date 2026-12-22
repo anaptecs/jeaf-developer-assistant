@@ -50,6 +50,13 @@ interface PullRequestServer {
     throws IOException, InterruptedException;
 
   /**
+   * @param query Part of the login or name.
+   * @return First users who match.
+   */
+  List<Person> findPeople( PullRequest pullRequest, String query, ServerLogin login )
+    throws IOException, InterruptedException;
+
+  /**
    * Changes the review of the user. Except when the review is withdrawn, collected comments are published.
    *
    * @param headCommit Commit that was shown to the user. Newer commits must not be reviewed without being noticed.

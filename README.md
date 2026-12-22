@@ -6,7 +6,8 @@ Collection of tools that improve productivity when working with Eclipse.
   Tabs show the pull requests waiting for your review, the ones created by you and all of them.
   Double-click opens a pull request in Eclipse. The context menu also opens it in the browser and checks out its branch.
   The editor in Eclipse shows description, merge status, reviewers, builds, comments and commits on tab *Overview*. Tab *Changes* shows the changed files in one column together with their comments.
-  *+* in front of a line adds a comment, drag it to comment on several lines. Comments are sent immediately or collected and sent together with the review.
+  *+* in front of a line adds a comment, drag it to comment on several lines. Comments are sent immediately or collected and sent together with the review. Type *@* to mention somebody.
+  The buttons above the changes and *Navigate → Next / Previous* go to the next or previous difference, also in other files.
   Pull requests can also be approved and merged there, changes can be requested and the own review can be withdrawn.
   Open it with *Window → Show View → Other... → JEAF → Pull Requests*.
   The logins stored in EGit are used. For GitHub this has to be a token that is allowed to read pull requests. To review and merge them, it also needs write access to pull requests and contents.

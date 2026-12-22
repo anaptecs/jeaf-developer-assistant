@@ -29,9 +29,8 @@ class DiffPageTest {
   void valuesAreEscaped( ) {
     ChangedFile file = file("src/" + TAG + "Old.java", "src/" + TAG + ".java");
     UnifiedDiff diff = UnifiedDiff.create("a\n", TAG + "\n");
-    String html = DiffPage.create(file, diff, "secret", true, COLORS);
+    String html = DiffPage.create(diff, "secret", true, COLORS);
     assertFalse(html.contains("<x"), html);
-    assertTrue(html.contains("moved"));
     // Only the own script is executed
     assertTrue(html.contains("default-src 'none'"));
     assertTrue(html.contains("; script-src 'nonce-secret'"));
@@ -51,19 +50,19 @@ class DiffPageTest {
   void unchangedLines( ) {
     String oldContent = UnifiedDiffTest.lines(20);
     UnifiedDiff diff = UnifiedDiff.create(oldContent, oldContent.replace("line 10\n", ""));
-    String html = DiffPage.create(file("A.java", "A.java"), diff, "secret", false, COLORS);
+    String html = DiffPage.create(diff, "secret", false, COLORS);
     assertEquals(3, html.split("<tbody>", -1).length - 1, html);
     assertEquals(2, html.split("<tbody hidden>", -1).length - 1);
     assertTrue(html.contains("⋯ 6 unchanged lines"));
     assertTrue(html.contains("⋯ 7 unchanged lines"));
     // GitHub only accepts comments close to changes
     assertEquals(7, html.split("<button class=\"add\"", -1).length - 1);
-    assertEquals(20, DiffPage.create(file("A.java", "A.java"), diff, "secret", true, COLORS)
+    assertEquals(20, DiffPage.create(diff, "secret", true, COLORS)
         .split("<button class=\"add\"", -1).length - 1);
 
     // Too short to be hidden
     diff = UnifiedDiff.create(oldContent, oldContent.replace("line 7\n", ""));
-    assertFalse(DiffPage.create(file("A.java", "A.java"), diff, "secret", false, COLORS).contains("⋯ 3"));
+    assertFalse(DiffPage.create(diff, "secret", false, COLORS).contains("⋯ 3"));
   }
 
   @Test

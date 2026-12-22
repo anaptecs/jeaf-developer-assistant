@@ -1,5 +1,6 @@
 package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -142,6 +143,13 @@ final class PullRequestSession {
           }
         });
     job.schedule();
+  }
+
+  /**
+   * @return Users known by the server, must not be called in the UI thread.
+   */
+  List<Person> findPeople( String query ) throws IOException, InterruptedException {
+    return loader.findPeople(pullRequest, query);
   }
 
   private PullRequestActionJob createJob( String name, PullRequestActionJob.Action action,

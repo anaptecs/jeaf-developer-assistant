@@ -20,6 +20,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.BranchDeletion;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeMethod;
@@ -134,6 +135,21 @@ final class GitHubServer implements PullRequestServer {
         }
       }
       """;
+
+  private static final String PEOPLE = """
+      query($owner: String!, $name: String!, $query: String!) {
+        repository(owner: $owner, name: $name) {
+          mentionableUsers(query: $query, first: 10) { nodes { login name } }
+        }
+      }
+      """;
+
+  /**
+   * Name used by GitHub for deleted accounts.
+   */
+  private static final String DELETED_ACCOUNT = "ghost";
+
+  private static final String TEAM = "Team";
 
   private static final Set<String> WRITE_PERMISSIONS = Set.of("WRITE", "MAINTAIN", "ADMIN");
 
@@ -318,11 +334,36 @@ final class GitHubServer implements PullRequestServer {
         nodes(rollup, "contexts", problems).forEach(check -> checks.add(toCheck(check)));
       }
     }
+    List<Reviewer> reviewers = toReviewers(details, pullRequest.author(), problems);
+    List<CommentThread> threads = toThreads(details, problems);
     return new PullRequestDetails(Instant.parse(details.get("createdAt").getAsString()),
         JsonClient.text(details, "bodyHTML"), JsonClient.text(details, "headRefOid"),
-        toReviewers(details, pullRequest.author(), problems), toMyReview(response),
+        reviewers, toMyReview(response),
         toMergeability(pullRequest(state)), toMergeOptions(repository, details, pullRequest.fromFork()), checks,
-        toThreads(details, problems), commits, pendingReview(details) != null, List.copyOf(problems));
+        threads, commits, toPeople(pullRequest.author(), reviewers, threads), pendingReview(details) != null,
+        List.copyOf(problems));
+  }
+
+  private static List<Person> toPeople( String author, List<Reviewer> reviewers, List<CommentThread> threads ) {
+    return Stream.of(Stream.of(author), reviewers.stream().map(Reviewer::name),
+        threads.stream().flatMap(thread -> thread.comments().stream()).map(Comment::author)).flatMap(logins -> logins)
+        .filter(login -> !login.isEmpty() && !login.equals(DELETED_ACCOUNT) && !login.equals(TEAM)).distinct()
+        .map(login -> new Person(login, "")).toList();
+  }
+
+  @Override
+  public List<Person> findPeople( PullRequest pullRequest, String query, ServerLogin login )
+    throws IOException, InterruptedException {
+    JsonObject variables = new JsonObject();
+    variables.addProperty("owner", pullRequest.repository().owner());
+    variables.addProperty("name", pullRequest.repository().name());
+    variables.addProperty("query", query);
+    JsonObject response = query(PEOPLE, variables, login);
+    if (!(response.getAsJsonObject("data").get("repository") instanceof JsonObject repository)) {
+      throw new IOException(errorMessage(response, "repository"));
+    }
+    return nodes(repository, "mentionableUsers", new HashSet<>()).stream()
+        .map(user -> new Person(JsonClient.text(user, "login"), JsonClient.text(user, "name"))).toList();
   }
 
   @Override
@@ -653,7 +694,7 @@ final class GitHubServer implements PullRequestServer {
     for (JsonObject request : nodes(details, "reviewRequests", problems)) {
       // Names of teams need additional permissions
       String login = request.get("requestedReviewer") instanceof JsonObject user ? JsonClient.text(user, "login") : "";
-      reviewers.put(login.isEmpty() ? "Team" : login, ReviewStatus.PENDING);
+      reviewers.put(login.isEmpty() ? TEAM : login, ReviewStatus.PENDING);
     }
     return reviewers.entrySet().stream().map(entry -> new Reviewer(entry.getKey(), entry.getValue())).toList();
   }
@@ -758,10 +799,10 @@ final class GitHubServer implements PullRequestServer {
   }
 
   /**
-   * @return Author, GitHub uses the name "ghost" for deleted accounts.
+   * @return Author or the name for deleted accounts.
    */
   private static String login( JsonObject object ) {
-    return object.get("author") instanceof JsonObject user ? JsonClient.text(user, "login") : "ghost";
+    return object.get("author") instanceof JsonObject user ? JsonClient.text(user, "login") : DELETED_ACCOUNT;
   }
 
   private Set<String> loadReviewRequests( ServerLogin login ) throws IOException, InterruptedException {

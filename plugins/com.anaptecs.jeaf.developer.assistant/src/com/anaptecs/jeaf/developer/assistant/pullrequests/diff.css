@@ -1,7 +1,4 @@
 body { margin: 0; }
-header { position: sticky; top: 0; z-index: 1; padding: 6px 12px; background: inherit;
-  border-bottom: 1px solid rgba(128,128,128,.35); }
-header a { font-weight: bold; }
 .notice { padding: 6px 12px; }
 #top { padding: 0 12px; }
 #top:not(:empty) { padding-top: 10px; }
@@ -39,3 +36,10 @@ summary { cursor: pointer; }
   background: rgba(128,128,128,.15); border: 1px solid rgba(128,128,128,.5); border-radius: 6px; cursor: pointer; }
 .editor button.primary { background: #1f883d; border-color: #1f883d; color: #fff; }
 .editor button:disabled { opacity: .5; cursor: default; }
+tr.current td.number:first-child { box-shadow: inset 3px 0 0 #1f6feb; }
+#people { position: absolute; z-index: 2; min-width: 180px; max-width: 420px; padding: 4px 0; background: inherit;
+  border: 1px solid rgba(128,128,128,.6); border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,.25);
+  font: 13px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+#people div { padding: 2px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#people .person { cursor: pointer; }
+#people .person.selected { background: #1f6feb; color: #fff; }

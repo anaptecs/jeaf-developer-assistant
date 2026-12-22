@@ -151,6 +151,8 @@ class BitbucketServerTest {
           new CommentThread("2", new Anchor("src/A.java", Side.NEW, 12, Side.NEW, 12, false), true,
               List.of(comment(2, "Anna", "Why?"), comment(3, "Jane", "Because"), comment(4, "Anna", "OK")))),
           details.threads());
+      assertEquals(List.of(new Person("jane", "Jane Doe"), new Person("anna", "Anna"), new Person("User", "Ben"),
+          new Person("carl", "Carl"), new Person("dora", "Dora")), details.people());
       assertFalse(details.reviewStarted());
       assertEquals(List.of(new Commit("abc", "Subject", "Jane Doe", Instant.ofEpochMilli(1766000000000L),
           "https://git.example.org/pr/1/commits/abcdef")), details.commits());
@@ -189,6 +191,16 @@ class BitbucketServerTest {
       // Other users with a similar name must not be used
       assertTrue(server.requests("PUT").stream()
           .allMatch(request -> request.resource().equals(PULL_REQUEST + "/participants/user_slug")));
+    }
+  }
+
+  @Test
+  void people( ) throws Exception {
+    try (FakeServer server = new FakeServer(
+        request -> page(null, "{ \"name\": \"jane\", \"displayName\": \"Jane Doe\" }"))) {
+      assertEquals(List.of(new Person("jane", "Jane Doe")),
+          new BitbucketServer(new JsonClient(), server.uri()).findPeople(pullRequest(server), "Jane D", LOGIN));
+      assertEquals("/rest/api/1.0/users?filter=Jane%20D&limit=10", server.requests.get(0).resource());
     }
   }
 
@@ -361,9 +373,11 @@ class BitbucketServerTest {
           { "createdDate": 1766000000000, "description": "**Important** <b>change</b>\\n[link](javascript:alert)",
             "state": "OPEN", "version": 3, "fromRef": { "id": "refs/heads/feature/x", "latestCommit": "abcdef",
               "repository": { "slug": "jobs-fork", "project": { "key": "~jane" } } }, "reviewers": [
-              { "user": { "displayName": "Anna" }, "status": "APPROVED" },
+              { "user": { "name": "anna", "displayName": "Anna" }, "status": "APPROVED" },
               { "user": { "name": "User", "displayName": "Ben" }, "status": "NEEDS_WORK" },
-              { "user": { "displayName": "Carl" }, "status": "UNAPPROVED" } ] }
+              { "user": { "name": "carl", "displayName": "Carl" }, "status": "UNAPPROVED" } ],
+            "author": { "user": { "name": "jane", "displayName": "Jane Doe" } },
+            "participants": [ { "user": { "name": "dora", "displayName": "Dora" }, "status": "UNAPPROVED" } ] }
           """);
     }
     if (resource.equals(pullRequest + "/merge")) {
