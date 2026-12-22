@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+
+	<groupId>com.anaptecs.jeaf.developer.assistant</groupId>
+	<artifactId>jeaf-developer-assistant-project</artifactId>
+	<version>1.0.0-SNAPSHOT</version>
+	<packaging>pom</packaging>
+	<name>JEAF Developer Assistant Project</name>
+	<description>Collection of tools that improve productivity when working with Eclipse.</description>
+
+	<modules>
+		<module>plugins/com.anaptecs.jeaf.developer.assistant</module>
+		<module>tests/com.anaptecs.jeaf.developer.assistant.tests</module>
+		<module>features/com.anaptecs.jeaf.developer.assistant.feature</module>
+		<module>site</module>
+	</modules>
+
+	<properties>
+		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+		<tycho.version>4.0.13</tycho.version>
+		<!-- Update site is not deployed to a Maven repository. -->
+		<maven.deploy.skip>true</maven.deploy.skip>
+	</properties>
+
+	<build>
+		<plugins>
+			<plugin>
+				<groupId>org.eclipse.tycho</groupId>
+				<artifactId>tycho-maven-plugin</artifactId>
+				<version>${tycho.version}</version>
+				<extensions>true</extensions>
+			</plugin>
+			<plugin>
+				<groupId>org.eclipse.tycho</groupId>
+				<artifactId>target-platform-configuration</artifactId>
+				<version>${tycho.version}</version>
+				<configuration>
+					<!-- Eclipse release the plug-in is built against -->
+					<target>
+						<file>${maven.multiModuleProjectDirectory}/jeaf-developer-assistant.target</file>
+					</target>
+					<!-- Build with the Java version of BREE JavaSE-17 -->
+					<executionEnvironment>JavaSE-17</executionEnvironment>
+					<!-- Supported platforms -->
+					<environments>
+						<environment>
+							<os>macosx</os>
+							<ws>cocoa</ws>
+							<arch>aarch64</arch>
+						</environment>
+						<environment>
+							<os>macosx</os>
+							<ws>cocoa</ws>
+							<arch>x86_64</arch>
+						</environment>
+						<environment>
+							<os>linux</os>
+							<ws>gtk</ws>
+							<arch>x86_64</arch>
+						</environment>
+						<environment>
+							<os>linux</os>
+							<ws>gtk</ws>
+							<arch>aarch64</arch>
+						</environment>
+						<environment>
+							<os>win32</os>
+							<ws>win32</ws>
+							<arch>x86_64</arch>
+						</environment>
+					</environments>
+				</configuration>
+			</plugin>
+			<plugin>
+				<groupId>org.eclipse.tycho</groupId>
+				<artifactId>tycho-packaging-plugin</artifactId>
+				<version>${tycho.version}</version>
+				<configuration>
+					<!-- Qualifier like the Eclipse builds, e.g. v202611201200 -->
+					<format>'v'yyyyMMddHHmm</format>
+				</configuration>
+			</plugin>
+		</plugins>
+	</build>
+</project>
