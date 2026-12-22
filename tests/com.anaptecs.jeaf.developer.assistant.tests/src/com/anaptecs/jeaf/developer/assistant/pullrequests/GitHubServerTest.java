@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 
@@ -150,6 +151,26 @@ class GitHubServerTest {
             : "{\"data\":{\"r0\":" + repository(null, pullRequest("b", 2, false, "\"author\":null")) + "}}"))) {
       assertEquals(List.of("anna"), load(server, "b").get(0).summary().approvedBy());
       assertEquals(List.of("Some labels, reviews, builds or comments are missing: Resource not accessible"), problems);
+    }
+  }
+
+  @Test
+  void manyRepositories( ) throws Exception {
+    String[] names = IntStream.range(0, 9).mapToObj(i -> "repository" + i).toArray(String[]::new);
+    try (FakeServer server = new FakeServer(request -> {
+      String body = request.body();
+      if (body.contains("nodes(ids") || body.contains("review-requested")) {
+        return Response.ok(body.contains("nodes(ids") ? SUMMARIES : NO_REVIEWS);
+      }
+      List<String> requested = Stream.of(names).filter(name -> body.contains(name + "\\\"")).toList();
+      return Response.ok("{\"data\":{" + IntStream.range(0, requested.size()).mapToObj(i -> "\"r" + i + "\":"
+          + repository(null, pullRequest(requested.get(i), 1, false, "\"author\":null"))).collect(Collectors.joining(","))
+          + "}}");
+    })) {
+      assertEquals(List.of(names),
+          load(server, names).stream().map(pullRequest -> pullRequest.repository().name()).toList());
+      // Two for the repositories
+      assertEquals(4, server.requests.size());
     }
   }
 

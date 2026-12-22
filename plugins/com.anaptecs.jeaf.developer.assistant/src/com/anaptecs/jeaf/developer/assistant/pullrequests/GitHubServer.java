@@ -41,8 +41,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 /**
- * GraphQL API of GitHub. All repositories are read with one request, further requests are needed for repositories with
- * more than 100 open pull requests and for the summaries.
+ * GraphQL API of GitHub. Several small requests at the same time are much faster than a large one for all repositories.
  */
 final class GitHubServer implements PullRequestServer {
   static final URI API = URI.create("https://api.github.com/graphql");
@@ -53,7 +52,7 @@ final class GitHubServer implements PullRequestServer {
       + " viewerDidAuthor author { login avatarUrl(size: 64) } } }";
 
   /**
-   * Loaded separately, because GitHub needs too much time if they are part of the request for all repositories.
+   * Loaded separately, because GitHub needs too much time if they are part of the request for the repositories.
    */
   private static final String SUMMARIES = """
       query($ids: [ID!]!) {
@@ -69,9 +68,17 @@ final class GitHubServer implements PullRequestServer {
       }
       """;
 
-  private static final int SUMMARIES_PER_REQUEST = 25;
+  private static final int REPOSITORIES_PER_REQUEST = 8;
 
-  private static final int PARALLEL_REQUESTS = 4;
+  private static final int SUMMARIES_PER_REQUEST = 12;
+
+  private static final int PARALLEL_REQUESTS = 8;
+
+  /**
+   * Pull requests with their repositories.
+   */
+  private record Page(Map<JsonObject, RemoteRepository> pullRequests, List<String> problems) {
+  }
 
   /**
    * Also contains the pull requests waiting for a team of the user.
@@ -143,9 +150,51 @@ final class GitHubServer implements PullRequestServer {
   @Override
   public List<PullRequest> load( List<RemoteRepository> repositories, ServerLogin login, Consumer<String> problems )
     throws IOException, InterruptedException {
-    Set<String> reviewRequests = loadReviewRequests(login);
-    Map<JsonObject, RemoteRepository> pullRequests = new LinkedHashMap<>();
+    ExecutorService executor = Executors.newFixedThreadPool(PARALLEL_REQUESTS);
+    try {
+      Future<Set<String>> reviewRequests = executor.submit(( ) -> loadReviewRequests(login));
+      List<Future<Page>> pages = new ArrayList<>();
+      for (List<RemoteRepository> part : split(repositories, REPOSITORIES_PER_REQUEST)) {
+        pages.add(executor.submit(( ) -> loadRepositories(part, login)));
+      }
+      Map<JsonObject, RemoteRepository> pullRequests = new LinkedHashMap<>();
+      for (Future<Page> future : pages) {
+        Page page = get(future);
+        pullRequests.putAll(page.pullRequests());
+        page.problems().forEach(problems);
+      }
+      Set<String> waitingForMyReview = get(reviewRequests);
+      Map<String, PullRequestSummary> summaries = loadSummaries(
+          pullRequests.keySet().stream().map(pullRequest -> JsonClient.text(pullRequest, "id")).toList(), login,
+          executor, problems);
+      return pullRequests.entrySet().stream()
+          .map(entry -> toPullRequest(entry.getValue(), entry.getKey(), waitingForMyReview, summaries)).toList();
+    }
+    finally {
+      executor.shutdownNow();
+    }
+  }
 
+  private static <T> T get( Future<T> future ) throws IOException, InterruptedException {
+    try {
+      return future.get();
+    }
+    catch (ExecutionException e) {
+      throw e.getCause() instanceof IOException cause ? cause : new IOException(e.getCause().toString(), e.getCause());
+    }
+  }
+
+  private static <T> List<List<T>> split( List<T> values, int size ) {
+    List<List<T>> parts = new ArrayList<>();
+    for (int i = 0; i < values.size(); i += size) {
+      parts.add(values.subList(i, Math.min(i + size, values.size())));
+    }
+    return parts;
+  }
+
+  private Page loadRepositories( List<RemoteRepository> repositories, ServerLogin login )
+    throws IOException, InterruptedException {
+    Page result = new Page(new LinkedHashMap<>(), new ArrayList<>());
     // Repositories with the cursor of their next page
     Map<RemoteRepository, String> pending = new LinkedHashMap<>();
     repositories.forEach(repository -> pending.put(repository, null));
@@ -157,12 +206,12 @@ final class GitHubServer implements PullRequestServer {
         RemoteRepository repository = requested.get(i);
         pending.remove(repository);
         if (!(data.get(alias(i)) instanceof JsonObject repositoryData)) {
-          problems.accept(repository.fullName() + ": " + errorMessage(response, alias(i)));
+          result.problems().add(repository.fullName() + ": " + errorMessage(response, alias(i)));
           continue;
         }
         JsonObject page = repositoryData.getAsJsonObject("pullRequests");
         for (JsonElement node : page.getAsJsonArray("nodes")) {
-          pullRequests.put(node.getAsJsonObject(), repository);
+          result.pullRequests().put(node.getAsJsonObject(), repository);
         }
         String nextPage = nextPage(page);
         if (nextPage != null) {
@@ -170,45 +219,37 @@ final class GitHubServer implements PullRequestServer {
         }
       }
     }
-    Map<String, PullRequestSummary> summaries = loadSummaries(
-        pullRequests.keySet().stream().map(pullRequest -> JsonClient.text(pullRequest, "id")).toList(), login, problems);
-    return pullRequests.entrySet().stream()
-        .map(entry -> toPullRequest(entry.getValue(), entry.getKey(), reviewRequests, summaries)).toList();
+    return result;
   }
 
   /**
    * @return Summaries by the IDs of their pull requests.
    */
-  private Map<String, PullRequestSummary> loadSummaries( List<String> ids, ServerLogin login,
+  private Map<String, PullRequestSummary> loadSummaries( List<String> ids, ServerLogin login, ExecutorService executor,
       Consumer<String> problems ) throws InterruptedException {
     List<Callable<JsonObject>> requests = new ArrayList<>();
-    for (int i = 0; i < ids.size(); i += SUMMARIES_PER_REQUEST) {
-      JsonArray part = new JsonArray();
-      ids.subList(i, Math.min(i + SUMMARIES_PER_REQUEST, ids.size())).forEach(part::add);
+    for (List<String> part : split(ids, SUMMARIES_PER_REQUEST)) {
+      JsonArray values = new JsonArray();
+      part.forEach(values::add);
       JsonObject variables = new JsonObject();
-      variables.add("ids", part);
+      variables.add("ids", values);
       requests.add(( ) -> query(SUMMARIES, variables, login));
     }
     Map<String, PullRequestSummary> summaries = new HashMap<>();
     Set<String> errors = new LinkedHashSet<>();
-    ExecutorService executor = Executors.newFixedThreadPool(PARALLEL_REQUESTS);
-    try {
-      for (Future<JsonObject> response : executor.invokeAll(requests)) {
-        try {
-          for (JsonObject node : nodes(response.get(), "data", new HashSet<>())) {
-            summaries.put(JsonClient.text(node, "id"), toSummary(node));
-          }
-          if (response.get().get("errors") instanceof JsonArray) {
-            errors.add(errorMessage(response.get(), null));
-          }
+    for (Future<JsonObject> future : executor.invokeAll(requests)) {
+      try {
+        JsonObject response = get(future);
+        for (JsonObject node : nodes(response, "data", new HashSet<>())) {
+          summaries.put(JsonClient.text(node, "id"), toSummary(node));
         }
-        catch (ExecutionException e) {
-          errors.add(e.getCause().getMessage());
+        if (response.get("errors") instanceof JsonArray) {
+          errors.add(errorMessage(response, null));
         }
       }
-    }
-    finally {
-      executor.shutdownNow();
+      catch (IOException e) {
+        errors.add(e.getMessage());
+      }
     }
     if (!errors.isEmpty()) {
       problems.accept("Some labels, reviews, builds or comments are missing: " + String.join(" ", errors));
