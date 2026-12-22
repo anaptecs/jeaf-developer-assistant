@@ -71,8 +71,16 @@ final class PullRequestLoader {
     // A moved repository may be part of the workspace with its old and its new address
     Set<String> urls = new HashSet<>();
     pullRequests.removeIf(pullRequest -> !urls.add(pullRequest.webURL()));
-    pullRequests.sort(Comparator.comparing(PullRequest::updated).reversed());
+    pullRequests.sort(Comparator.comparing(PullRequest::created).reversed());
     return new LoadResult(pullRequests, problems, workspace);
+  }
+
+  /**
+   * @return Picture of the author.
+   */
+  byte[] loadPicture( PullRequest pullRequest ) throws IOException, InterruptedException {
+    URI server = pullRequest.repository().server();
+    return client.getPicture(URI.create(pullRequest.authorPicture()), server, logins.get(server).asBasic());
   }
 
   PullRequestDetails loadDetails( PullRequest pullRequest ) throws IOException, InterruptedException {

@@ -236,7 +236,8 @@ class PullRequestBranchTest {
   static PullRequest pullRequest( boolean fromFork ) {
     return new PullRequest(
         new RemoteRepository(ServerType.GITHUB, URI.create("https://github.com"), "anaptecs", "a"), 7, "Title", "jane",
-        BRANCH, "main", Instant.EPOCH, false, fromFork, "https://github.com/anaptecs/a/pull/7", false, false);
+        BRANCH, "main", Instant.EPOCH, false, fromFork, "https://github.com/anaptecs/a/pull/7", false, false,
+        Instant.EPOCH, "", PullRequestSummary.EMPTY);
   }
 
   private static ObjectId head( Git git ) throws Exception {

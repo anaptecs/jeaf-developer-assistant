@@ -27,6 +27,7 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mer
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mergeability;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Reviewer;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Checks;
 
 class BitbucketServerTest {
   private static final ServerLogin LOGIN = new ServerLogin("user", "secret");
@@ -49,13 +50,27 @@ class BitbucketServerTest {
           .map(pullRequest -> pullRequest.repository().fullName() + "#" + pullRequest.number()).toList());
       PullRequest first = pullRequests.get(0);
       assertEquals(new PullRequest(first.repository(), 1, "Title 1", "Jane Doe", "feature/x", "develop",
-          Instant.ofEpochMilli(1766000000000L), false, false, "https://git.example.org/pr/10/1", true, false), first);
+          Instant.ofEpochMilli(1766000000000L), false, false, "https://git.example.org/pr/10/1", true, false,
+          Instant.ofEpochMilli(1765000000000L), server.uri() + "/users/jane/avatar.png?s=64", new PullRequestSummary(
+              List.of(), List.of("Anna"), List.of("Ben"), new Checks(3, 2, 1), 2)), first);
+      // There are no builds for the last commit
+      assertEquals(new Checks(0, 0, 0), pullRequests.get(1).summary().checks());
+      assertEquals(List.of("[\"commit1\",\"commit2\"]"), server.requests("POST").stream().map(Request::body).toList());
       // Same ID as in repository "jobs", but only this one is waiting for a review
       assertEquals(List.of(false, false, true), pullRequests.stream().map(PullRequest::waitingForMyReview).toList());
       assertEquals(List.of(true, false, false), pullRequests.stream().map(PullRequest::createdByMe).toList());
       assertEquals(List.of("team/missing: Server answered with HTTP 404: Repository does not exist."), problems);
       // user:secret
       assertTrue(server.requests.stream().allMatch(request -> "Basic dXNlcjpzZWNyZXQ=".equals(request.authorization())));
+    }
+  }
+
+  @Test
+  void missingBuilds( ) throws Exception {
+    try (FakeServer server = new FakeServer(
+        request -> "POST".equals(request.method()) ? new Response(403, "") : answer(request))) {
+      assertEquals(2, load(server, "jobs").size());
+      assertEquals(List.of("Builds are missing: Server answered with HTTP 403."), problems);
     }
   }
 
@@ -70,7 +85,8 @@ class BitbucketServerTest {
 
   @Test
   void pullRequestFromFork( ) throws Exception {
-    try (FakeServer server = new FakeServer(request -> page(null, pullRequest(99, 10, 1)))) {
+    try (FakeServer server = new FakeServer(
+        request -> "POST".equals(request.method()) ? Response.ok("{}") : page(null, pullRequest(99, 10, 1)))) {
       assertTrue(load(server, "jobs").get(0).fromFork());
     }
   }
@@ -231,7 +247,7 @@ class BitbucketServerTest {
   private static PullRequest pullRequest( FakeServer server ) {
     return new PullRequest(new RemoteRepository(ServerType.BITBUCKET_DATA_CENTER, server.uri(), "team", "jobs"), 1,
         "Title", "Jane Doe", "feature/x", "develop", Instant.EPOCH, false, false, "https://git.example.org/pr/1", false,
-        false);
+        false, Instant.EPOCH, "", PullRequestSummary.EMPTY);
   }
 
   private static Response answerDetails( Request request ) {
@@ -303,6 +319,9 @@ class BitbucketServerTest {
 
   static Response answer( Request request ) {
     String resource = request.resource();
+    if (resource.equals("/rest/build-status/1.0/commits/stats")) {
+      return Response.ok("{\"commit1\":{\"successful\":3,\"failed\":1,\"cancelled\":1,\"inProgress\":1,\"unknown\":0}}");
+    }
     if (resource.contains("role=AUTHOR")) {
       return page(null, pullRequest(10, 1));
     }
@@ -329,9 +348,11 @@ class BitbucketServerTest {
   }
 
   private static String pullRequest( int sourceRepositoryID, int repositoryID, int id ) {
-    return "{\"id\":" + id + ",\"title\":\"Title " + id + "\",\"updatedDate\":1766000000000,"
-        + "\"author\":{\"user\":{\"name\":\"jane\",\"displayName\":\"Jane Doe\"}},"
-        + "\"fromRef\":{\"displayId\":\"feature/x\",\"repository\":{\"id\":" + sourceRepositoryID + "}},\"toRef\":{\"displayId\":\"develop\",\"repository\":{\"id\":"
+    return "{\"id\":" + id + ",\"title\":\"Title " + id + "\",\"createdDate\":1765000000000,\"updatedDate\":1766000000000,"
+        + "\"properties\":{\"commentCount\":2},\"reviewers\":["
+        + "{\"user\":{\"displayName\":\"Anna\"},\"status\":\"APPROVED\"},{\"user\":{\"displayName\":\"Ben\"},\"status\":\"NEEDS_WORK\"}],"
+        + "\"author\":{\"user\":{\"name\":\"jane\",\"displayName\":\"Jane Doe\",\"avatarUrl\":\"/users/jane/avatar.png?s=64\"}},"
+        + "\"fromRef\":{\"latestCommit\":\"commit" + id + "\",\"displayId\":\"feature/x\",\"repository\":{\"id\":" + sourceRepositoryID + "}},\"toRef\":{\"displayId\":\"develop\",\"repository\":{\"id\":"
         + repositoryID + "}},\"links\":{\"self\":[{\"href\":\"https://git.example.org/pr/" + repositoryID + "/" + id
         + "\"}]}}";
   }

@@ -10,6 +10,8 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 
@@ -26,6 +28,8 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mer
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mergeability;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Reviewer;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Checks;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Label;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
@@ -76,33 +80,85 @@ class GitHubServerTest {
   private static final String NO_REVIEWS =
       "{\"data\":{\"search\":{\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":null},\"nodes\":[]}}}";
 
+  /**
+   * Second pull request is not accessible.
+   */
+  private static final String SUMMARIES = """
+      { "data": { "nodes": [ null, { "id": "b2", "totalCommentsCount": 5,
+        "labels": { "nodes": [ { "name": "bug", "color": "d73a4a" } ] },
+        "latestOpinionatedReviews": { "nodes": [
+          { "state": "APPROVED", "author": { "login": "anna" } },
+          { "state": "CHANGES_REQUESTED", "author": { "login": "ben" } },
+          { "state": "DISMISSED", "author": { "login": "carl" } } ] },
+        "commits": { "nodes": [ { "commit": { "statusCheckRollup": { "contexts": {
+          "checkRunCountsByState": [ { "state": "SUCCESS", "count": 2 }, { "state": "SKIPPED", "count": 1 },
+            { "state": "FAILURE", "count": 1 }, { "state": "IN_PROGRESS", "count": 1 } ],
+          "statusContextCountsByState": [ { "state": "SUCCESS", "count": 1 }, { "state": "PENDING", "count": 1 } ]
+        } } } } ] } } ] } }
+      """;
+
   private final List<String> problems = new ArrayList<>();
 
   @Test
   void pullRequestsOfSeveralRepositories( ) throws Exception {
     String reviews = "{\"data\":{\"search\":{\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":null},"
         + "\"nodes\":[{\"url\":\"https://github.com/anaptecs/b/pull/2\"}]}}}";
-    try (FakeServer server = new FakeServer(request -> Response.ok(request.body().contains("review-requested")
-        ? reviews : "{\"data\":{\"r0\":" + repository(null, pullRequest("a", 1, true, "\"author\":null"))
-            + ",\"r1\":" + repository(null, pullRequest("b", 2, false, "\"author\":{\"login\":\"jane\"}")) + "}}"))) {
+    try (FakeServer server = new FakeServer(request -> Response.ok(request.body().contains("nodes(ids") ? SUMMARIES
+        : request.body().contains("review-requested") ? reviews : "{\"data\":{\"r0\":" + repository(null, pullRequest("a", 1, true, "\"author\":null"))
+            + ",\"r1\":" + repository(null, pullRequest("b", 2, false, "\"author\":{\"login\":\"jane\",\"avatarUrl\":\"https://avatars.example.org/1\"}"))
+            + "}}"))) {
       List<PullRequest> pullRequests = load(server, "a", "b");
 
       assertEquals(2, pullRequests.size());
       assertEquals(new PullRequest(repository("b"), 2, "Title 2", "jane", "feature/x", "main",
-          Instant.parse("2026-12-20T10:15:00Z"), false, false, "https://github.com/anaptecs/b/pull/2", false, true),
+          Instant.parse("2026-12-20T10:15:00Z"), false, false, "https://github.com/anaptecs/b/pull/2", false, true,
+          Instant.parse("2026-12-19T10:15:00Z"), "https://avatars.example.org/1", new PullRequestSummary(
+              List.of(new Label("bug", "d73a4a")), List.of("anna"), List.of("ben"), new Checks(4, 1, 2), 5)),
           pullRequests.get(1));
       assertTrue(pullRequests.get(0).createdByMe());
       assertFalse(pullRequests.get(0).waitingForMyReview());
       assertEquals("", pullRequests.get(0).author());
+      assertEquals(PullRequestSummary.EMPTY, pullRequests.get(0).summary());
       assertEquals(List.of(), problems);
-      assertEquals(2, server.requests.size());
+      assertEquals(3, server.requests.size());
+      assertTrue(server.requests.get(2).body().contains("\"ids\":[\"a1\",\"b2\"]"));
       assertTrue(server.requests.stream().allMatch(request -> "Bearer token".equals(request.authorization())));
+    }
+  }
+
+  @Test
+  void missingSummaries( ) throws Exception {
+    String list = "{\"data\":{\"r0\":" + repository(null, IntStream.rangeClosed(1, 26)
+        .mapToObj(number -> pullRequest("b", number, false, "\"author\":null")).collect(Collectors.joining(","))) + "}}";
+    // Only one of two requests fails
+    try (FakeServer server = new FakeServer(request -> request.body().contains("nodes(ids")
+        ? request.body().contains("\"b2\"") ? Response.ok(SUMMARIES) : new Response(502, "")
+        : Response.ok(request.body().contains("review-requested") ? NO_REVIEWS : list))) {
+      List<PullRequest> pullRequests = load(server, "b");
+      assertEquals(26, pullRequests.size());
+      assertEquals(5, pullRequests.get(1).summary().comments());
+      assertEquals(List.of("Some labels, reviews, builds or comments are missing: Server answered with HTTP 502."),
+          problems);
+    }
+  }
+
+  @Test
+  void summariesWithoutAccess( ) throws Exception {
+    try (FakeServer server = new FakeServer(request -> Response.ok(request.body().contains("nodes(ids")
+        ? SUMMARIES.replaceFirst("\\{", "{ \"errors\": [ { \"message\": \"Resource not accessible\" } ],")
+        : request.body().contains("review-requested") ? NO_REVIEWS
+            : "{\"data\":{\"r0\":" + repository(null, pullRequest("b", 2, false, "\"author\":null")) + "}}"))) {
+      assertEquals(List.of("anna"), load(server, "b").get(0).summary().approvedBy());
+      assertEquals(List.of("Some labels, reviews, builds or comments are missing: Resource not accessible"), problems);
     }
   }
 
   @Test
   void furtherPages( ) throws Exception {
     try (FakeServer server = new FakeServer(request -> {
+      if (request.body().contains("nodes(ids")) {
+        return Response.ok(SUMMARIES);
+      }
       if (request.body().contains("review-requested")) {
         return Response.ok(NO_REVIEWS);
       }
@@ -114,14 +170,14 @@ class GitHubServerTest {
     })) {
       assertEquals(List.of("anaptecs/a#1", "anaptecs/b#2", "anaptecs/b#3"), load(server, "a", "b").stream()
           .map(pullRequest -> pullRequest.repository().fullName() + "#" + pullRequest.number()).toList());
-      assertEquals(3, server.requests.size());
+      assertEquals(4, server.requests.size());
     }
   }
 
   @Test
   void repositoryWithoutAccess( ) throws Exception {
-    try (FakeServer server = new FakeServer(request -> Response.ok(request.body().contains("review-requested")
-        ? NO_REVIEWS : "{\"data\":{\"r0\":null,\"r1\":" + repository(null, pullRequest("b", 2, false, "\"author\":null"))
+    try (FakeServer server = new FakeServer(request -> Response.ok(request.body().contains("nodes(ids") ? SUMMARIES
+        : request.body().contains("review-requested") ? NO_REVIEWS : "{\"data\":{\"r0\":null,\"r1\":" + repository(null, pullRequest("b", 2, false, "\"author\":null"))
             + "},\"errors\":[{\"path\":[\"r0\"],\"message\":\"Could not resolve to a Repository.\"}]}"))) {
       assertEquals(1, load(server, "a", "b").size());
       assertEquals(List.of("anaptecs/a: Could not resolve to a Repository."), problems);
@@ -347,7 +403,7 @@ class GitHubServerTest {
   }
 
   static String pullRequest( String repository, int number, boolean createdByMe, String author ) {
-    return "{\"number\":" + number + ",\"title\":\"Title " + number + "\",\"url\":\"https://github.com/anaptecs/"
+    return "{\"id\":\"" + repository + number + "\",\"createdAt\":\"2026-12-19T10:15:00Z\",\"number\":" + number + ",\"title\":\"Title " + number + "\",\"url\":\"https://github.com/anaptecs/"
         + repository + "/pull/" + number + "\",\"isDraft\":false,\"isCrossRepository\":false,\"updatedAt\":\"2026-12-20T10:15:00Z\","
         + "\"headRefName\":\"feature/x\",\"baseRefName\":\"main\",\"viewerDidAuthor\":" + createdByMe + "," + author
         + "}";

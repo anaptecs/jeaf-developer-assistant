@@ -6,13 +6,20 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.BranchDeletion;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeMethod;
@@ -27,20 +34,44 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mer
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mergeability;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Reviewer;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Checks;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Label;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 /**
- * GraphQL API of GitHub. All repositories are read with one request, further requests are only needed for repositories
- * with more than 100 open pull requests.
+ * GraphQL API of GitHub. All repositories are read with one request, further requests are needed for repositories with
+ * more than 100 open pull requests and for the summaries.
  */
 final class GitHubServer implements PullRequestServer {
   static final URI API = URI.create("https://api.github.com/graphql");
 
   private static final String PULL_REQUESTS = "pullRequests(states: OPEN, first: 100, after: %s) {"
       + " pageInfo { hasNextPage endCursor }"
-      + " nodes { number title url isDraft updatedAt headRefName baseRefName isCrossRepository viewerDidAuthor author { login } } }";
+      + " nodes { id number title url isDraft createdAt updatedAt headRefName baseRefName isCrossRepository"
+      + " viewerDidAuthor author { login avatarUrl(size: 64) } } }";
+
+  /**
+   * Loaded separately, because GitHub needs too much time if they are part of the request for all repositories.
+   */
+  private static final String SUMMARIES = """
+      query($ids: [ID!]!) {
+        nodes(ids: $ids) {
+          ... on PullRequest {
+            id totalCommentsCount
+            labels(first: 10) { nodes { name color } }
+            latestOpinionatedReviews(first: 20) { nodes { state author { login } } }
+            commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 1) {
+              checkRunCountsByState { state count } statusContextCountsByState { state count } } } } } }
+          }
+        }
+      }
+      """;
+
+  private static final int SUMMARIES_PER_REQUEST = 25;
+
+  private static final int PARALLEL_REQUESTS = 4;
 
   /**
    * Also contains the pull requests waiting for a team of the user.
@@ -113,7 +144,7 @@ final class GitHubServer implements PullRequestServer {
   public List<PullRequest> load( List<RemoteRepository> repositories, ServerLogin login, Consumer<String> problems )
     throws IOException, InterruptedException {
     Set<String> reviewRequests = loadReviewRequests(login);
-    List<PullRequest> pullRequests = new ArrayList<>();
+    Map<JsonObject, RemoteRepository> pullRequests = new LinkedHashMap<>();
 
     // Repositories with the cursor of their next page
     Map<RemoteRepository, String> pending = new LinkedHashMap<>();
@@ -131,7 +162,7 @@ final class GitHubServer implements PullRequestServer {
         }
         JsonObject page = repositoryData.getAsJsonObject("pullRequests");
         for (JsonElement node : page.getAsJsonArray("nodes")) {
-          pullRequests.add(toPullRequest(repository, node.getAsJsonObject(), reviewRequests));
+          pullRequests.put(node.getAsJsonObject(), repository);
         }
         String nextPage = nextPage(page);
         if (nextPage != null) {
@@ -139,7 +170,82 @@ final class GitHubServer implements PullRequestServer {
         }
       }
     }
-    return pullRequests;
+    Map<String, PullRequestSummary> summaries = loadSummaries(
+        pullRequests.keySet().stream().map(pullRequest -> JsonClient.text(pullRequest, "id")).toList(), login, problems);
+    return pullRequests.entrySet().stream()
+        .map(entry -> toPullRequest(entry.getValue(), entry.getKey(), reviewRequests, summaries)).toList();
+  }
+
+  /**
+   * @return Summaries by the IDs of their pull requests.
+   */
+  private Map<String, PullRequestSummary> loadSummaries( List<String> ids, ServerLogin login,
+      Consumer<String> problems ) throws InterruptedException {
+    List<Callable<JsonObject>> requests = new ArrayList<>();
+    for (int i = 0; i < ids.size(); i += SUMMARIES_PER_REQUEST) {
+      JsonArray part = new JsonArray();
+      ids.subList(i, Math.min(i + SUMMARIES_PER_REQUEST, ids.size())).forEach(part::add);
+      JsonObject variables = new JsonObject();
+      variables.add("ids", part);
+      requests.add(( ) -> query(SUMMARIES, variables, login));
+    }
+    Map<String, PullRequestSummary> summaries = new HashMap<>();
+    Set<String> errors = new LinkedHashSet<>();
+    ExecutorService executor = Executors.newFixedThreadPool(PARALLEL_REQUESTS);
+    try {
+      for (Future<JsonObject> response : executor.invokeAll(requests)) {
+        try {
+          for (JsonObject node : nodes(response.get(), "data", new HashSet<>())) {
+            summaries.put(JsonClient.text(node, "id"), toSummary(node));
+          }
+          if (response.get().get("errors") instanceof JsonArray) {
+            errors.add(errorMessage(response.get(), null));
+          }
+        }
+        catch (ExecutionException e) {
+          errors.add(e.getCause().getMessage());
+        }
+      }
+    }
+    finally {
+      executor.shutdownNow();
+    }
+    if (!errors.isEmpty()) {
+      problems.accept("Some labels, reviews, builds or comments are missing: " + String.join(" ", errors));
+    }
+    return summaries;
+  }
+
+  private static PullRequestSummary toSummary( JsonObject pullRequest ) {
+    Set<String> ignored = new HashSet<>();
+    List<Label> labels = nodes(pullRequest, "labels", ignored).stream()
+        .map(label -> new Label(JsonClient.text(label, "name"), JsonClient.text(label, "color"))).toList();
+    Map<ReviewStatus, List<String>> reviews = nodes(pullRequest, "latestOpinionatedReviews", ignored).stream()
+        .collect(Collectors.groupingBy(GitHubServer::toReviewStatus,
+            Collectors.mapping(GitHubServer::login, Collectors.toList())));
+
+    int successful = 0;
+    int failed = 0;
+    int running = 0;
+    for (JsonObject commit : nodes(pullRequest, "commits", ignored)) {
+      if (commit.getAsJsonObject("commit").get("statusCheckRollup") instanceof JsonObject rollup) {
+        JsonObject contexts = rollup.getAsJsonObject("contexts");
+        for (String type : List.of("checkRunCountsByState", "statusContextCountsByState")) {
+          for (JsonElement element : contexts.getAsJsonArray(type)) {
+            int count = element.getAsJsonObject().get("count").getAsInt();
+            switch (JsonClient.text(element.getAsJsonObject(), "state")) {
+              case "SUCCESS", "NEUTRAL", "SKIPPED" -> successful += count;
+              case "FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED", "CANCELLED", "STALE" ->
+                failed += count;
+              default -> running += count;
+            }
+          }
+        }
+      }
+    }
+    return new PullRequestSummary(labels, reviews.getOrDefault(ReviewStatus.APPROVED, List.of()),
+        reviews.getOrDefault(ReviewStatus.CHANGES_REQUESTED, List.of()), new Checks(successful, failed, running),
+        pullRequest.get("totalCommentsCount").getAsInt());
   }
 
   @Override
@@ -532,14 +638,17 @@ final class GitHubServer implements PullRequestServer {
   }
 
   private static PullRequest toPullRequest( RemoteRepository repository, JsonObject node,
-      Set<String> reviewRequests ) {
+      Set<String> reviewRequests, Map<String, PullRequestSummary> summaries ) {
     String url = node.get("url").getAsString();
     // Author is missing if the account was deleted
-    String author = node.get("author") instanceof JsonObject user ? user.get("login").getAsString() : "";
-    return new PullRequest(repository, node.get("number").getAsInt(), node.get("title").getAsString(), author,
+    JsonObject author = node.get("author") instanceof JsonObject user ? user : new JsonObject();
+    return new PullRequest(repository, node.get("number").getAsInt(), node.get("title").getAsString(),
+        JsonClient.text(author, "login"),
         node.get("headRefName").getAsString(), node.get("baseRefName").getAsString(),
         Instant.parse(node.get("updatedAt").getAsString()), node.get("isDraft").getAsBoolean(),
         node.get("isCrossRepository").getAsBoolean(), url,
-        node.get("viewerDidAuthor").getAsBoolean(), reviewRequests.contains(url));
+        node.get("viewerDidAuthor").getAsBoolean(), reviewRequests.contains(url),
+        Instant.parse(node.get("createdAt").getAsString()), JsonClient.text(author, "avatarUrl"),
+        summaries.getOrDefault(JsonClient.text(node, "id"), PullRequestSummary.EMPTY));
   }
 }

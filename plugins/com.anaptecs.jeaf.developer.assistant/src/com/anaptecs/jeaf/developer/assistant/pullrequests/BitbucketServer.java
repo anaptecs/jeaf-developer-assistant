@@ -7,8 +7,11 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -30,6 +33,7 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mer
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mergeability;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Reviewer;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Checks;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -50,6 +54,8 @@ final class BitbucketServer implements PullRequestServer {
   private static final Set<String> FAST_FORWARD_ONLY = Set.of("ff-only", "rebase-ff-only");
 
   private static final int PARALLEL_REQUESTS = 6;
+
+  private static final int COMMITS_PER_REQUEST = 100;
 
   private final JsonClient client;
 
@@ -72,16 +78,16 @@ final class BitbucketServer implements PullRequestServer {
     try {
       List<Callable<List<JsonObject>>> requests = new ArrayList<>();
       for (RemoteRepository repository : repositories) {
-        requests.add(( ) -> loadPages(API, repositoryResource(repository) + "/pull-requests?state=OPEN", login));
+        requests.add(( ) -> loadPages(API, repositoryResource(repository) + "/pull-requests?state=OPEN&avatarSize=64", login));
       }
       List<Future<List<JsonObject>>> responses = executor.invokeAll(requests);
 
-      List<PullRequest> pullRequests = new ArrayList<>();
+      Map<JsonObject, RemoteRepository> pullRequests = new LinkedHashMap<>();
       for (int i = 0; i < repositories.size(); i++) {
         RemoteRepository repository = repositories.get(i);
         try {
           for (JsonObject pullRequest : responses.get(i).get()) {
-            pullRequests.add(toPullRequest(repository, pullRequest, createdByMe, waitingForMyReview));
+            pullRequests.put(pullRequest, repository);
           }
         }
         catch (ExecutionException e) {
@@ -91,11 +97,44 @@ final class BitbucketServer implements PullRequestServer {
           problems.accept(repository.fullName() + ": " + e.getCause().getMessage());
         }
       }
-      return pullRequests;
+      Map<String, Checks> checks = loadChecks(
+          pullRequests.keySet().stream().map(BitbucketServer::lastCommit).distinct().toList(), login, problems);
+      return pullRequests.entrySet().stream().map(
+          entry -> toPullRequest(entry.getValue(), entry.getKey(), createdByMe, waitingForMyReview, checks)).toList();
     }
     finally {
       executor.shutdownNow();
     }
+  }
+
+  /**
+   * @return Results by commit, commits without builds are missing.
+   */
+  private Map<String, Checks> loadChecks( List<String> commits, ServerLogin login, Consumer<String> problems )
+    throws InterruptedException {
+    Map<String, Checks> checks = new HashMap<>();
+    try {
+      for (int i = 0; i < commits.size(); i += COMMITS_PER_REQUEST) {
+        JsonArray part = new JsonArray();
+        commits.subList(i, Math.min(i + COMMITS_PER_REQUEST, commits.size())).forEach(part::add);
+        JsonObject response =
+            client.post(URI.create(server + BUILD_STATUS_API + "commits/stats"), login.asBasic(), part);
+        response.entrySet().forEach(entry -> checks.put(entry.getKey(), toChecks(entry.getValue().getAsJsonObject())));
+      }
+    }
+    catch (IOException e) {
+      problems.accept("Builds are missing: " + e.getMessage());
+    }
+    return checks;
+  }
+
+  private static Checks toChecks( JsonObject statistics ) {
+    return new Checks(count(statistics, "successful"), count(statistics, "failed") + count(statistics, "cancelled"),
+        count(statistics, "inProgress") + count(statistics, "unknown"));
+  }
+
+  private static int count( JsonObject object, String name ) {
+    return object.has(name) ? object.get(name).getAsInt() : 0;
   }
 
   @Override
@@ -416,18 +455,31 @@ final class BitbucketServer implements PullRequestServer {
     return pullRequest.getAsJsonObject(ref).getAsJsonObject("repository").get("id").getAsInt();
   }
 
-  private static PullRequest toPullRequest( RemoteRepository repository, JsonObject pullRequest,
-      Set<String> createdByMe, Set<String> waitingForMyReview ) {
+  private PullRequest toPullRequest( RemoteRepository repository, JsonObject pullRequest,
+      Set<String> createdByMe, Set<String> waitingForMyReview, Map<String, Checks> checks ) {
     String key = key(pullRequest);
     // Drafts are supported since Bitbucket 8.18
     boolean draft = pullRequest.has("draft") && pullRequest.get("draft").getAsBoolean();
     boolean fromFork = repositoryID(pullRequest, "fromRef") != repositoryID(pullRequest, "toRef");
+    JsonObject author = pullRequest.getAsJsonObject("author").getAsJsonObject("user");
+    String picture = JsonClient.text(author, "avatarUrl");
+    int comments = pullRequest.get("properties") instanceof JsonObject properties ? count(properties, "commentCount") : 0;
+    PullRequestSummary summary = new PullRequestSummary(List.of(), reviewers(pullRequest, ReviewStatus.APPROVED),
+        reviewers(pullRequest, ReviewStatus.CHANGES_REQUESTED),
+        checks.getOrDefault(lastCommit(pullRequest), PullRequestSummary.EMPTY.checks()), comments);
     return new PullRequest(repository, pullRequest.get("id").getAsInt(), pullRequest.get("title").getAsString(),
-        pullRequest.getAsJsonObject("author").getAsJsonObject("user").get("displayName").getAsString(),
+        displayName(author),
         pullRequest.getAsJsonObject("fromRef").get("displayId").getAsString(),
         pullRequest.getAsJsonObject("toRef").get("displayId").getAsString(),
         Instant.ofEpochMilli(pullRequest.get("updatedDate").getAsLong()), draft, fromFork,
         pullRequest.getAsJsonObject("links").getAsJsonArray("self").get(0).getAsJsonObject().get("href").getAsString(),
-        createdByMe.contains(key), waitingForMyReview.contains(key));
+        createdByMe.contains(key), waitingForMyReview.contains(key),
+        Instant.ofEpochMilli(pullRequest.get("createdDate").getAsLong()),
+        // May only be a path
+        picture.isEmpty() ? "" : server.resolve(picture).toString(), summary);
+  }
+
+  private static List<String> reviewers( JsonObject pullRequest, ReviewStatus status ) {
+    return toReviewers(pullRequest).stream().filter(reviewer -> reviewer.status() == status).map(Reviewer::name).toList();
   }
 }

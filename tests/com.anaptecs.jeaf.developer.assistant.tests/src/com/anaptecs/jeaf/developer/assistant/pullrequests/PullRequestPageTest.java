@@ -64,7 +64,8 @@ class PullRequestPageTest {
   private static String create( PullRequestDetails details ) {
     return PullRequestPage.create(new PullRequest(
         new RemoteRepository(ServerType.GITHUB, URI.create("https://github.com"), TAG, TAG), 7, TAG, TAG, TAG, TAG,
-        Instant.EPOCH, true, false, "https://github.com/a/b/pull/7", false, false), details, false,
+        Instant.EPOCH, true, false, "https://github.com/a/b/pull/7", false, false,
+        Instant.EPOCH, "", PullRequestSummary.EMPTY), details, false,
         new Colors("#ffffff", "#000000", "#0000ff"));
   }
 }

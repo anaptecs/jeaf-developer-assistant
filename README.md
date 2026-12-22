@@ -3,7 +3,8 @@
 Collection of tools that improve productivity when working with Eclipse.
 
 - **Pull Requests:** view with the open pull requests of all projects in the workspace, from GitHub and Bitbucket Data Center.
-  Double-click opens a pull request in the browser. The context menu also opens it in Eclipse and checks out its branch.
+  Tabs show the pull requests waiting for your review, the ones created by you and all of them.
+  Double-click opens a pull request in Eclipse. The context menu also opens it in the browser and checks out its branch.
   The editor in Eclipse shows description, merge status, reviewers, builds, comments and commits on tab *Overview* and the changed files on tab *Changes*.
   Pull requests can also be approved and merged there, changes can be requested and the own review can be withdrawn.
   Open it with *Window → Show View → Other... → JEAF → Pull Requests*.
