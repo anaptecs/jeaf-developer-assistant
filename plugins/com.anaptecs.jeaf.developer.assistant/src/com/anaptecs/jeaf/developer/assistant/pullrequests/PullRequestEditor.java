@@ -3,20 +3,17 @@ package com.anaptecs.jeaf.developer.assistant.pullrequests;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.IAction;
-import org.eclipse.jface.layout.GridDataFactory;
-import org.eclipse.jface.layout.GridLayoutFactory;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.CTabItem;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
-import org.eclipse.swt.widgets.Label;
 import org.eclipse.ui.IEditorInput;
 import org.eclipse.ui.IEditorSite;
 import org.eclipse.ui.part.EditorPart;
 
 /**
- * Details and changes of a pull request with buttons to review and merge it.
+ * Details and changes of a pull request.
  */
 public final class PullRequestEditor extends EditorPart {
   static final String ID = "com.anaptecs.jeaf.developer.assistant.pullrequests.editor";
@@ -41,11 +38,7 @@ public final class PullRequestEditor extends EditorPart {
 
   @Override
   public void createPartControl( Composite parent ) {
-    GridLayoutFactory.fillDefaults().spacing(0, 0).applyTo(parent);
-    GridDataFactory.fillDefaults().grab(true, false).applyTo(new PullRequestButtons(parent, session));
-    GridDataFactory.fillDefaults().grab(true, false).applyTo(new Label(parent, SWT.SEPARATOR | SWT.HORIZONTAL));
     tabs = new CTabFolder(parent, SWT.BOTTOM | SWT.FLAT);
-    GridDataFactory.fillDefaults().grab(true, true).applyTo(tabs);
     addTab("Overview", new PullRequestOverview(tabs, session));
     changes = new PullRequestChanges(tabs, session, ((PullRequestEditorInput) getEditorInput()).files());
     addTab("Changes", changes);

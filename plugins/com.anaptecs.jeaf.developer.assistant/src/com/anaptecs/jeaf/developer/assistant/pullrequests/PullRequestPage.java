@@ -41,10 +41,7 @@ final class PullRequestPage {
         margin: 16px 20px; overflow-wrap: break-word; }
       a { color: %s; text-decoration: none; }
       a:hover { text-decoration: underline; }
-      h1 { font-size: 20px; margin: 0 0 4px; }
       h2 { font-size: 15px; margin: 24px 0 8px; padding-bottom: 4px; border-bottom: 1px solid rgba(128,128,128,.35); }
-      .columns { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 0 32px; }
-      @media (max-width: 700px) { .columns { display: flex; flex-direction: column-reverse; } }
       code, pre { font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; background: rgba(128,128,128,.15);
         border-radius: 4px; }
       code { padding: 1px 4px; }
@@ -81,31 +78,34 @@ final class PullRequestPage {
 
   /**
    * @param newCommits <code>true</code> if there are new commits since the pull request was opened.
+   * @param statusWidth Width of the column with the status in pixels or 0 for the default.
+   * @param token See {@link PageScript}.
    */
-  static String create( PullRequest pullRequest, PullRequestDetails details, boolean newCommits, Colors colors ) {
+  static String create( PullRequest pullRequest, PullRequestDetails details, boolean newCommits, int statusWidth,
+      String token, Colors colors ) {
     PullRequestPage page = new PullRequestPage();
     page.html.append("<!DOCTYPE html><html><head><meta charset=\"utf-8\">")
-        .append("<meta http-equiv=\"Content-Security-Policy\" content=\"").append(CONTENT_SECURITY_POLICY)
+        .append("<meta http-equiv=\"Content-Security-Policy\" content=\"").append(PageScript.securityPolicy(token))
         .append("\"><base href=\"").append(escape(pullRequest.webURL())).append("\"><style>")
-        .append(style(colors))
-        .append("</style></head><body>");
+        .append(style(colors)).append(PageScript.resource("overview.css")).append("</style></head><body>");
     page.addHeader(pullRequest, details);
     if (newCommits) {
       page.html.append("<div class=\"problem\">").append(PullRequestServer.NEW_COMMITS).append("</div>");
     }
-    page.html.append("<div class=\"columns\"><div>");
+    page.html.append("<div class=\"columns\"")
+        .append(statusWidth > 0 ? " style=\"--status-width: " + statusWidth + "px\"" : "").append("><div>");
     page.addDescription(details.description());
     page.addThreads(details.threads());
     page.addCommits(details.commits());
-    page.html.append("</div><div class=\"status\">");
+    page.html.append("</div><div id=\"divider\"></div><div class=\"status\">");
     page.addStatus(details);
-    return page.html.append("</div></div></body></html>").toString();
+    return page.html.append("</div></div>").append(PageScript.create(token, "overview.js")).append("</body></html>")
+        .toString();
   }
 
   private void addHeader( PullRequest pullRequest, PullRequestDetails details ) {
-    html.append("<h1>").append(escape(pullRequest.title())).append(" <a href=\"").append(escape(pullRequest.webURL()))
-        .append("\">#").append(pullRequest.number()).append("</a>")
-        .append(pullRequest.draft() ? " <span class=\"badge\">Draft</span>" : "").append("</h1><div>")
+    html.append("<div><a href=\"").append(escape(pullRequest.webURL())).append("\">#").append(pullRequest.number())
+        .append("</a> ").append(pullRequest.draft() ? "<span class=\"badge\">Draft</span> " : "")
         .append(escape(pullRequest.repository().fullName())).append(": <code>")
         .append(escape(pullRequest.sourceBranch())).append("</code> → <code>")
         .append(escape(pullRequest.targetBranch())).append("</code></div><div class=\"muted\">Created by ")
@@ -118,14 +118,15 @@ final class PullRequestPage {
   private void addStatus( PullRequestDetails details ) {
     addTitle("Merge", -1);
     MergeState state = details.mergeability().state();
-    html.append("<div>").append(symbol(state == MergeState.MERGEABLE || state == MergeState.MERGED,
+    html.append("<div class=\"wrapped\">").append(symbol(state == MergeState.MERGEABLE || state == MergeState.MERGED,
         state != MergeState.UNKNOWN))
-        .append(state.label).append("</div>");
+        .append(state.label);
     if (!details.mergeability().reasons().isEmpty()) {
       html.append("<ul>");
       details.mergeability().reasons().forEach(reason -> html.append("<li>").append(escape(reason)).append("</li>"));
       html.append("</ul>");
     }
+    html.append("</div>");
 
     addTitle("Reviewers", details.reviewers().size());
     html.append("<table class=\"list\">");
@@ -137,12 +138,12 @@ final class PullRequestPage {
     html.append("</table>");
 
     addTitle("Builds", details.checks().size());
-    html.append("<table class=\"list\">");
+    html.append("<div class=\"wrapped\"><table class=\"list\">");
     for (Check check : details.checks()) {
       addRow(symbol(check.state() == CheckState.SUCCESSFUL, check.state() == CheckState.FAILED)
           + link(check.url(), check.name()), check.state().label);
     }
-    html.append("</table>");
+    html.append("</table></div>");
   }
 
   private void addDescription( String description ) {

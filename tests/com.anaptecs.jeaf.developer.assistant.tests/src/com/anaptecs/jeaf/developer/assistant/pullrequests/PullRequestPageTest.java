@@ -44,7 +44,9 @@ class PullRequestPageTest {
     // Texts are already HTML
     assertTrue(html.contains("<p>Text</p>"));
     assertTrue(html.contains("<p>Comment</p>"));
+    // Only the own script is executed
     assertTrue(html.contains("default-src 'none'"));
+    assertTrue(html.contains("; script-src 'nonce-secret'"));
     assertTrue(html.contains("body { background: #ffffff; color: #000000;"));
   }
 
@@ -68,7 +70,7 @@ class PullRequestPageTest {
     return PullRequestPage.create(new PullRequest(
         new RemoteRepository(ServerType.GITHUB, URI.create("https://github.com"), TAG, TAG), 7, TAG, TAG, TAG, TAG,
         Instant.EPOCH, true, false, "https://github.com/a/b/pull/7", false, false,
-        Instant.EPOCH, "", PullRequestSummary.EMPTY), details, false,
+        Instant.EPOCH, "", PullRequestSummary.EMPTY), details, false, 0, "secret",
         new Colors("#ffffff", "#000000", "#0000ff"));
   }
 }

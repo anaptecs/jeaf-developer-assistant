@@ -63,7 +63,7 @@ final class PageBrowser extends Composite {
         return;
       }
       event.doit = false;
-      if (scriptListener != null && event.location.startsWith(DiffPage.SCRIPT_SCHEME)) {
+      if (scriptListener != null && event.location.startsWith(PageScript.SCHEME)) {
         scriptListener.accept(event.location);
       }
       else {

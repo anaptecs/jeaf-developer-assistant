@@ -41,6 +41,7 @@ import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Text;
 import org.eclipse.swt.widgets.ToolBar;
+import org.eclipse.swt.widgets.ToolItem;
 import org.eclipse.swt.widgets.Tree;
 import org.eclipse.swt.widgets.TreeItem;
 import org.eclipse.ui.IEditorPart;
@@ -204,6 +205,51 @@ class PullRequestJobsTest {
       waitFor(( ) -> overview.getText().contains(PullRequestServer.NEW_COMMITS), "Hint is not shown");
       // Only for changes on the server
       assertEquals(1, changes.get());
+      close(editor);
+    }
+  }
+
+  @Test
+  void resizeStatus( ) throws Exception {
+    AtomicReference<String> reviewer = new AtomicReference<>("anna");
+    try (FakeServer server =
+        new FakeServer(request -> Response.ok(details().replace("\"anna\"", "\"" + reviewer.get() + "\"")))) {
+      open(server, uri -> Optional.of(new ServerLogin("user", "token")));
+      IEditorPart editor = waitForEditor();
+      CTabFolder tabs = tabs(editor);
+      ui(( ) -> tabs.getShell().setSize(1500, 1000));
+      Browser page = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
+      String width = "Math.round(document.querySelector('.status').getBoundingClientRect().width)";
+      String lines = "Math.max(...[...document.querySelectorAll('.status .list td')].map(cell => cell.getClientRects().length"
+          + " && Math.round(cell.offsetHeight / 20)))";
+      waitFor(page, "document.querySelector('.status')", "Details are not shown");
+      int defaultWidth = Integer.parseInt(script(page, width));
+
+      // Wide enough for one line
+      reviewer.set("somebody (department and location)");
+      ui(( ) -> click(tabs, "Refresh"));
+      waitFor(page, "document.body.textContent.includes('somebody')", "Details were not loaded");
+      int longWidth = Integer.parseInt(script(page, width));
+      assertTrue(longWidth > defaultWidth, defaultWidth + " " + longWidth);
+      assertEquals("1", script(page, lines));
+
+      // At most half of the page
+      reviewer.set("somebody ".repeat(60).strip());
+      ui(( ) -> click(tabs, "Refresh"));
+      waitFor(page, "document.body.textContent.includes('somebody somebody')", "Details were not loaded");
+      assertEquals("true", script(page, "Math.abs(" + width + " * 2 - document.querySelector('.columns').clientWidth) < 3"));
+
+      String event = ".dispatchEvent(new MouseEvent('%s', { bubbles: true, cancelable: true,"
+          + " clientX: document.querySelector('.columns').getBoundingClientRect().right - 300 }))";
+      for (String type : List.of("mousedown", "mousemove", "mouseup")) {
+        script(page, "document.getElementById('divider')" + event.formatted(type));
+      }
+      assertEquals("300", script(page, width));
+      // Kept after a refresh
+      reviewer.set("dora");
+      ui(( ) -> click(tabs, "Refresh"));
+      waitFor(page, "document.body.textContent.includes('dora')", "Details were not loaded");
+      assertEquals("300", script(page, width));
       close(editor);
     }
   }
@@ -459,20 +505,16 @@ class PullRequestJobsTest {
   }
 
   private static void click( CTabFolder tabs, String action ) {
-    find(buttons(tabs), Button.class, button -> action.equals(button.getText()))
+    Stream.of(buttons(tabs).getItems()).filter(button -> action.equals(button.getText())).findFirst().orElseThrow()
         .notifyListeners(SWT.Selection, new Event());
   }
 
-  /**
-   * Buttons are shown above the tabs.
-   */
-  private static Composite buttons( CTabFolder tabs ) {
-    return find(tabs.getParent(), PullRequestButtons.class, buttons -> true);
+  private static ToolBar buttons( CTabFolder tabs ) {
+    return find(tabs.getItem(0).getControl(), ToolBar.class, buttons -> true);
   }
 
   private static List<String> enabledActions( CTabFolder tabs ) {
-    return Stream.of(buttons(tabs).getChildren()).filter(Control::getEnabled).map(button -> ((Button) button).getText())
-        .toList();
+    return Stream.of(buttons(tabs).getItems()).filter(ToolItem::getEnabled).map(ToolItem::getText).toList();
   }
 
   @Test

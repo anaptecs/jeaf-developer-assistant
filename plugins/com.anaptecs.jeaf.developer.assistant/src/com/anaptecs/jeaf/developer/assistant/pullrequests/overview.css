@@ -1,0 +1,13 @@
+body { box-sizing: border-box; min-height: calc(100vh - 32px); display: flex; flex-direction: column; }
+/* As wide as the lines of the reviewers, but at most half of the page */
+.columns { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 33px var(--status-width, fit-content(50%)); }
+#divider { cursor: col-resize; margin: 24px 0 0; background: linear-gradient(rgba(128,128,128,.35), rgba(128,128,128,.35))
+  center / 1px 100% no-repeat; }
+#divider:hover, .resizing #divider { background-size: 3px 100%; }
+.resizing { user-select: none; -webkit-user-select: none; cursor: col-resize; }
+.status { min-width: 0; }
+.status .list td:last-child { white-space: nowrap; }
+/* Long texts don't make the column wider */
+.wrapped { width: 0; min-width: 100%; }
+@media (max-width: 700px) { .columns { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+  #divider { display: none; } }

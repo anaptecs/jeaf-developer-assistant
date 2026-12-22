@@ -1,14 +1,11 @@
 package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -118,7 +115,7 @@ final class PullRequestChanges extends Composite {
   private UnifiedDiff diff;
 
   /**
-   * Token of the current page, see {@link DiffPage}.
+   * Token of the current page, see {@link PageScript}.
    */
   private String token = "";
 
@@ -347,7 +344,7 @@ final class PullRequestChanges extends Composite {
       return;
     }
     diff = loaded.value();
-    token = UUID.randomUUID().toString().replace("-", "");
+    token = PageScript.createToken();
     String newToken = token;
     UnifiedDiff newDiff = diff;
     loading = page.getBrowser() != null;
@@ -427,14 +424,10 @@ final class PullRequestChanges extends Composite {
    * Executes an action of the script.
    */
   private void receive( String address ) {
-    String prefix = DiffPage.SCRIPT_SCHEME + token + ":";
-    if (token.isEmpty() || !address.startsWith(prefix)) {
+    JsonObject message = PageScript.parse(address, token);
+    if (message == null) {
       return;
     }
-    // Spaces are encoded as %20, a plus is part of the text
-    JsonObject message = JsonParser.parseString(
-        URLDecoder.decode(address.substring(prefix.length()).replace("+", "%2B"), StandardCharsets.UTF_8))
-        .getAsJsonObject();
     // The browser is still busy with the address
     getDisplay().asyncExec(( ) -> {
       if (!isDisposed()) {

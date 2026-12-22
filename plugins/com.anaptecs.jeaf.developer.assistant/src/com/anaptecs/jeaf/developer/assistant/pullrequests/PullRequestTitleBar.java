@@ -5,53 +5,104 @@ import java.util.List;
 import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.ActionContributionItem;
 import org.eclipse.jface.action.IAction;
+import org.eclipse.jface.action.ToolBarManager;
 import org.eclipse.jface.dialogs.InputDialog;
-import org.eclipse.jface.layout.RowLayoutFactory;
+import org.eclipse.jface.layout.GridDataFactory;
+import org.eclipse.jface.layout.GridLayoutFactory;
+import org.eclipse.jface.resource.ImageDescriptor;
+import org.eclipse.jface.resource.JFaceResources;
+import org.eclipse.jface.resource.ResourceLocator;
 import org.eclipse.jface.window.Window;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.events.ControlListener;
 import org.eclipse.swt.layout.GridData;
+import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
+import org.eclipse.swt.widgets.Label;
+import org.eclipse.swt.widgets.ToolBar;
 
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.MergeState;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
 
 /**
- * Buttons to review and merge a pull request.
+ * Title of a pull request with buttons to review and merge it.
  */
-final class PullRequestButtons extends Composite {
+final class PullRequestTitleBar extends Composite {
   private static final int COMMENT_LINES = 6;
+
+  private static final int MIN_TITLE_WIDTH = 300;
 
   private final PullRequestSession session;
 
   private final IAction sendComments =
-      createAction("Send Comments", ( ) -> review("Sending comments of", ReviewAction.COMMENT, ""));
+      createAction("Send Comments", "send_comments", ( ) -> review("Sending comments of", ReviewAction.COMMENT, ""));
 
-  private final IAction approve = createAction("Approve", ( ) -> review("Approving", ReviewAction.APPROVE, ""));
+  private final IAction approve = createAction("Approve", "approve", ( ) -> review("Approving", ReviewAction.APPROVE, ""));
 
-  private final IAction requestChanges = createAction("Request Changes...", this::requestChanges);
+  private final IAction requestChanges = createAction("Request Changes...", "request_changes", this::requestChanges);
 
   private final IAction withdraw =
-      createAction("Withdraw Review", ( ) -> review("Withdrawing review of", ReviewAction.WITHDRAW, ""));
+      createAction("Withdraw Review", "withdraw", ( ) -> review("Withdrawing review of", ReviewAction.WITHDRAW, ""));
 
-  private final IAction merge = createAction("Merge...", this::merge);
+  private final IAction merge = createAction("Merge...", "merge", this::merge);
 
   private final IAction refresh;
 
-  PullRequestButtons( Composite parent, PullRequestSession session ) {
+  private final GridLayout layout;
+
+  private final ToolBar toolBar;
+
+  PullRequestTitleBar( Composite parent, PullRequestSession session ) {
     super(parent, SWT.NONE);
     this.session = session;
-    refresh = createAction("Refresh", session::refresh);
+    refresh = createAction("Refresh", "refresh", session::refresh);
     refresh.setToolTipText("Load the details again");
     if (!session.isGitHub()) {
       // Bitbucket doesn't need a comment
       requestChanges.setText("Request Changes");
     }
-    RowLayoutFactory.swtDefaults().margins(8, 4).spacing(4).applyTo(this);
-    List.of(approve, requestChanges, sendComments, withdraw, merge, refresh)
-        .forEach(action -> new ActionContributionItem(action).fill(this));
+    layout = GridLayoutFactory.fillDefaults().margins(16, 6).spacing(16, 4).create();
+    setLayout(layout);
+    Label title = new Label(this, SWT.WRAP);
+    title.setFont(JFaceResources.getHeaderFont());
+    // & would be a mnemonic
+    title.setText((session.pullRequest().title() + " #" + session.pullRequest().number()).replace("&", "&&"));
+    GridDataFactory.fillDefaults().align(SWT.FILL, SWT.CENTER).grab(true, false).applyTo(title);
+    toolBar = createToolBar();
+    // Texts are gray by default on macOS
+    toolBar.setForeground(title.getForeground());
+    GridDataFactory.fillDefaults().align(SWT.BEGINNING, SWT.CENTER).applyTo(toolBar);
+    addControlListener(ControlListener.controlResizedAdapter(event -> updateLayout()));
     session.addListener(this::updateButtons);
     updateButtons();
+  }
+
+  private ToolBar createToolBar( ) {
+    ToolBarManager manager = new ToolBarManager(SWT.FLAT | SWT.RIGHT);
+    for (IAction action : List.of(approve, requestChanges, sendComments, withdraw, merge, refresh)) {
+      ActionContributionItem item = new ActionContributionItem(action);
+      item.setMode(ActionContributionItem.MODE_FORCE_TEXT);
+      manager.add(item);
+    }
+    addDisposeListener(event -> manager.dispose());
+    return manager.createControl(this);
+  }
+
+  /**
+   * Buttons are shown below the title if there is not enough space.
+   */
+  private void updateLayout( ) {
+    int columns = getSize().x >= toolBar.computeSize(SWT.DEFAULT, SWT.DEFAULT).x + MIN_TITLE_WIDTH ? 2 : 1;
+    if (columns != layout.numColumns) {
+      layout.numColumns = columns;
+      getDisplay().asyncExec(( ) -> {
+        if (!isDisposed()) {
+          getParent().layout();
+          layout();
+        }
+      });
+    }
   }
 
   private void updateButtons( ) {
@@ -126,8 +177,10 @@ final class PullRequestButtons extends Composite {
     }
   }
 
-  private static IAction createAction( String text, Runnable task ) {
-    return new Action(text) {
+  private static IAction createAction( String text, String icon, Runnable task ) {
+    ImageDescriptor image = ResourceLocator
+        .imageDescriptorFromBundle(PullRequestsView.PLUGIN_ID, "icons/" + icon + ".png").orElseThrow();
+    return new Action(text, image) {
       @Override
       public void run( ) {
         task.run();

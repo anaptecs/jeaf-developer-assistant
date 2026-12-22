@@ -1,9 +1,5 @@
 package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Anchor;
@@ -20,11 +16,6 @@ import com.google.gson.JsonObject;
  */
 final class DiffPage {
   /**
-   * Start of the addresses that are used by the script to call Eclipse.
-   */
-  static final String SCRIPT_SCHEME = "jda:";
-
-  /**
    * Shorter gaps between changes are not hidden.
    */
   private static final int MIN_HIDDEN_LINES = 4;
@@ -33,23 +24,20 @@ final class DiffPage {
   }
 
   /**
-   * @param token Secret of the page. Links in comments don't know it, so they can't call Eclipse.
+   * @param token See {@link PageScript}.
    * @param everyLine <code>true</code> if the server accepts comments on all lines and not only close to changes.
    */
   static String create( UnifiedDiff diff, String token, boolean everyLine, Colors colors ) {
     StringBuilder html = new StringBuilder();
     html.append("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"")
-        .append(PullRequestPage.CONTENT_SECURITY_POLICY).append("; script-src 'nonce-").append(token)
-        .append("'\"><style>").append(PullRequestPage.style(colors)).append(resource("diff.css"))
+        .append(PageScript.securityPolicy(token)).append("\"><style>").append(PullRequestPage.style(colors)).append(PageScript.resource("diff.css"))
         .append("</style></head><body><div id=\"notice\" class=\"problem\"></div><div id=\"top\"></div>");
     if (diff.message() != null) {
       html.append("<div class=\"notice muted\">").append(diff.message()).append("</div>");
     }
     html.append("<table id=\"lines\">");
     addRows(html, diff.rows(), everyLine);
-    return html.append("</table><script nonce=\"").append(token).append("\">const SCHEME = '").append(SCRIPT_SCHEME)
-        .append("', TOKEN = '").append(token).append("';\n").append(resource("diff.js"))
-        .append("</script></body></html>").toString();
+    return html.append("</table>").append(PageScript.create(token, "diff.js")).append("</body></html>").toString();
   }
 
   private static void addRows( StringBuilder html, List<Row> rows, boolean everyLine ) {
@@ -187,14 +175,5 @@ final class DiffPage {
       html.append(" <span class=\"actions\"><a data-act=\"edit\">Edit</a><a data-act=\"delete\">Delete</a></span>");
     }
     html.append("<div class=\"text\">").append(PullRequestPage.withoutTargets(comment.text())).append("</div></div>");
-  }
-
-  private static String resource( String name ) {
-    try (InputStream resource = DiffPage.class.getResourceAsStream(name)) {
-      return new String(resource.readAllBytes(), StandardCharsets.UTF_8);
-    }
-    catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
   }
 }
