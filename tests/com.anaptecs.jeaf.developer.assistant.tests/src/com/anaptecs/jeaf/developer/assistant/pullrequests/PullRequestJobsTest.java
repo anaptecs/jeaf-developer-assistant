@@ -272,6 +272,27 @@ class PullRequestJobsTest {
   }
 
   @Test
+  void mergeStatusOnOneLine( ) throws Exception {
+    JsonObject details = JsonParser.parseString(details()).getAsJsonObject();
+    JsonObject pullRequest = details.getAsJsonObject("data").getAsJsonObject("repository").getAsJsonObject("pullRequest");
+    for (String reviews : List.of("reviewRequests", "latestOpinionatedReviews", "reviews")) {
+      pullRequest.add(reviews, JsonParser.parseString("{ \"totalCount\": 0, \"nodes\": [] }"));
+    }
+    try (FakeServer server = new FakeServer(request -> Response.ok(details.toString()))) {
+      open(server, uri -> Optional.of(new ServerLogin("user", "token")));
+      CTabFolder tabs = tabs(waitForEditor());
+      ui(( ) -> tabs.getShell().setSize(1500, 800));
+      Browser page = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
+      waitFor(page, "document.querySelector('.merge')", "Details are not shown");
+      assertEquals("true", script(page, "document.querySelector('.status').textContent.includes('Reviewers 0')"));
+      assertEquals("true", script(page, "document.querySelector('.merge').offsetHeight < 30"));
+      assertEquals("true", script(page, "[...document.querySelectorAll('.status .list td')].every(cell => cell.offsetHeight < 30)"));
+      // Neither cut off nor wider than the column
+      assertEquals("true", script(page, "(status => status.scrollWidth <= status.clientWidth)(document.querySelector('.status'))"));
+    }
+  }
+
+  @Test
   void scrollColumnsSeparately( ) throws Exception {
     String reviewer = "{ \"requestedReviewer\": { \"login\": \"anna\" } }";
     String reviewers = IntStream.range(0, 50).mapToObj(i -> reviewer.replace("anna", "anna" + i)).collect(Collectors.joining(","));

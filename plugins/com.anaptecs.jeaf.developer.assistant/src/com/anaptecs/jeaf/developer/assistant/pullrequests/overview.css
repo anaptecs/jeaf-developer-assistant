@@ -1,6 +1,6 @@
 /* Both columns scroll separately below the header */
 body { box-sizing: border-box; height: 100vh; margin: 0; padding: 16px 0 0 20px; display: flex; flex-direction: column; }
-/* At least as wide as the lines of the reviewers */
+/* At least as wide as the lines of the reviewers and the merge status */
 .columns { flex: 1; min-height: 0; margin: 12px 0 0 -20px; border-top: 1px solid rgba(128,128,128,.35);
   display: grid; grid-template-rows: minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr) 17px minmax(max-content, var(--status-width, max-content)); }
@@ -9,13 +9,15 @@ body { box-sizing: border-box; height: 100vh; margin: 0; padding: 16px 0 0 20px;
 .main > h2:first-child, .status > h2:first-child { margin-top: 16px; }
 /* Space for the scroll bar is part of the default width */
 .status { padding-right: 20px; overflow-y: scroll; }
+/* Also readable without reviewers */
+.status::before { content: ''; display: block; width: 240px; }
 #divider { cursor: col-resize; background: linear-gradient(rgba(128,128,128,.35), rgba(128,128,128,.35))
   left / 1px 100% no-repeat; }
 #divider:hover, .resizing #divider { background-size: 3px 100%; }
 .resizing { user-select: none; -webkit-user-select: none; cursor: col-resize; }
-.status .list td:last-child { white-space: nowrap; }
+.merge, .status .list td:last-child { white-space: nowrap; }
 /* Long texts don't make the column wider */
-.wrapped { width: 0; min-width: 100%; }
+.wrapped { box-sizing: border-box; width: 0; min-width: 100%; }
 /* One column that scrolls as a whole */
 @media (max-width: 700px) { body { height: auto; }
   .columns { display: flex; flex-direction: column-reverse; justify-content: flex-end; }

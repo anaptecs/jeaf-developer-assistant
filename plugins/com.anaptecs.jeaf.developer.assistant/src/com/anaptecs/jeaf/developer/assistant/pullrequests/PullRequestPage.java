@@ -129,15 +129,14 @@ final class PullRequestPage {
 
     addTitle("Merge", -1);
     MergeState state = details.mergeability().state();
-    html.append("<div class=\"wrapped\">").append(symbol(state == MergeState.MERGEABLE || state == MergeState.MERGED,
+    html.append("<div class=\"merge\">").append(symbol(state == MergeState.MERGEABLE || state == MergeState.MERGED,
         state != MergeState.UNKNOWN))
-        .append(state.label);
+        .append(state.label).append("</div>");
     if (!details.mergeability().reasons().isEmpty()) {
-      html.append("<ul>");
+      html.append("<ul class=\"wrapped\">");
       details.mergeability().reasons().forEach(reason -> html.append("<li>").append(escape(reason)).append("</li>"));
       html.append("</ul>");
     }
-    html.append("</div>");
 
     addTitle("Reviewers", details.reviewers().size());
     html.append("<table class=\"list\">");
