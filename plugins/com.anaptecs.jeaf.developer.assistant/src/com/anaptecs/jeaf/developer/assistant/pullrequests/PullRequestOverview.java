@@ -1,5 +1,7 @@
 package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
+import java.util.function.Consumer;
+
 import org.eclipse.jface.dialogs.IDialogSettings;
 import org.eclipse.jface.layout.GridDataFactory;
 import org.eclipse.jface.layout.GridLayoutFactory;
@@ -22,6 +24,8 @@ final class PullRequestOverview extends Composite {
 
   private final PullRequestSession session;
 
+  private final Consumer<String> threadOpener;
+
   private final PageBrowser page;
 
   private Loaded<PullRequestDetails> shownDetails;
@@ -31,9 +35,13 @@ final class PullRequestOverview extends Composite {
    */
   private String token = "";
 
-  PullRequestOverview( Composite parent, PullRequestSession session ) {
+  /**
+   * @param threadOpener Receives the ID of the conversation that should be shown on tab Changes.
+   */
+  PullRequestOverview( Composite parent, PullRequestSession session, Consumer<String> threadOpener ) {
     super(parent, SWT.NONE);
     this.session = session;
+    this.threadOpener = threadOpener;
     GridLayoutFactory.fillDefaults().spacing(0, 0).applyTo(this);
     GridDataFactory.fillDefaults().grab(true, false).applyTo(new PullRequestTitleBar(this, session));
     GridDataFactory.fillDefaults().grab(true, false).applyTo(new Label(this, SWT.SEPARATOR | SWT.HORIZONTAL));
@@ -73,7 +81,13 @@ final class PullRequestOverview extends Composite {
   private void receive( String address ) {
     JsonObject message = PageScript.parse(address, token);
     if (message != null) {
-      getSettings().put(STATUS_WIDTH, message.get("width").getAsInt());
+      switch (JsonClient.text(message, "action")) {
+        // 0 for the default
+        case "resize" -> getSettings().put(STATUS_WIDTH, message.get("width").getAsInt());
+        // The browser is still busy with the address
+        case "show" -> getDisplay().asyncExec(( ) -> threadOpener.accept(JsonClient.text(message, "thread")));
+        default -> throw new IllegalArgumentException(message.toString());
+      }
     }
   }
 

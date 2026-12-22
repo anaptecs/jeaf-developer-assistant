@@ -240,8 +240,7 @@ class GitHubServerTest {
           new Check("lint", CheckState.RUNNING, ""), new Check("license", CheckState.SUCCESSFUL, "https://ci.example.org/2")),
           details.checks());
       // Sorted by date
-      assertEquals(List.of(":1", "src/A.java:12:2:resolved", ":1"), details.threads().stream().map(thread -> thread.location()
-          + ":" + thread.comments().size() + (thread.resolved() ? ":resolved" : "")).toList());
+      assertEquals(List.of("1", "2:resolved", "1"), details.threads().stream().map(thread -> thread.comments().size() + (thread.resolved() ? ":resolved" : "")).toList());
       assertEquals(new Comment("", "ghost", false, false, Instant.parse("2026-12-19T09:00:00Z"), "<p>First</p>", ""),
           details.threads().get(0).comments().get(0));
       assertEquals(new CommentThread("T1", new Anchor("src/A.java", Side.NEW, 12, Side.NEW, 12, false), true,
@@ -386,7 +385,7 @@ class GitHubServerTest {
       assertTrue(details.reviewStarted());
       assertEquals(1, details.drafts());
       assertEquals(new Anchor("src/A.java", Side.OLD, 8, Side.NEW, 10, true), details.threads().get(1).anchor());
-      assertEquals("src/A.java:8-10 (outdated)", details.threads().get(1).location());
+      assertEquals("8-10", details.threads().get(1).anchor().lines());
     }
   }
 

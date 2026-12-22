@@ -104,13 +104,6 @@ record PullRequestDetails(Instant created, String description, String headCommit
    * @param comments Comment followed by its replies.
    */
   record CommentThread(String id, Anchor anchor, boolean resolved, List<Comment> comments) {
-    /**
-     * @return File and line, empty for comments on the whole pull request.
-     */
-    String location( ) {
-      return anchor == null ? "" : anchor.path() + (anchor.line() > 0 ? ":" + anchor.lines() : "")
-          + (anchor.outdated() ? " (outdated)" : "");
-    }
   }
 
   /**
@@ -128,6 +121,17 @@ record PullRequestDetails(Instant created, String description, String headCommit
    * @param outdated <code>true</code> if the line is no longer part of the changes.
    */
   record Anchor(String path, Side startSide, int startLine, Side side, int line, boolean outdated) {
+    String fileName( ) {
+      return path.substring(path.lastIndexOf('/') + 1);
+    }
+
+    /**
+     * @return Folder or an empty string.
+     */
+    String folder( ) {
+      return path.substring(0, Math.max(0, path.lastIndexOf('/')));
+    }
+
     boolean isRange( ) {
       return startLine != line || startSide != side;
     }

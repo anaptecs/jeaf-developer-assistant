@@ -25,6 +25,7 @@ tr.comments > td, tr.new > td { padding: 8px 12px 8px 60px !important; font: 13p
   "Segoe UI", sans-serif; border-top: 1px solid rgba(128,128,128,.25);
   border-bottom: 1px solid rgba(128,128,128,.25); }
 .thread { max-width: 860px; }
+.thread.shown { border-color: #1f6feb; }
 summary { cursor: pointer; }
 .badge.draft { border-color: #bf8700; color: #bf8700; }
 .actions a { margin-right: 12px; font-size: 12px; cursor: pointer; }

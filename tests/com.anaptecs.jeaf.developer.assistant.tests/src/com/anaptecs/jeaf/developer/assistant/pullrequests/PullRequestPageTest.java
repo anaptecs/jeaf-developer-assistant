@@ -44,6 +44,7 @@ class PullRequestPageTest {
     // Texts are already HTML
     assertTrue(html.contains("<p>Text</p>"));
     assertTrue(html.contains("<p>Comment</p>"));
+    assertTrue(html.indexOf("<h2>Builds") < html.indexOf("<h2>Merge"));
     // Only the own script is executed
     assertTrue(html.contains("default-src 'none'"));
     assertTrue(html.contains("; script-src 'nonce-secret'"));
@@ -56,6 +57,21 @@ class PullRequestPageTest {
         "<a target=\"_blank\" rel=\"x\" href=\"https://a.org\">A</a> <code>target=\"_blank\"</code>", "abc", List.of(), null,
         new Mergeability(MergeState.MERGEABLE, List.of()), null, List.of(), List.of(), List.of(), List.of(), false, List.of()));
     assertTrue(html.contains("<a rel=\"x\" href=\"https://a.org\">A</a> <code>target=\"_blank\"</code>"), html);
+  }
+
+  @Test
+  void locationsOfComments( ) {
+    Comment comment = new Comment("c", "jane", false, false, Instant.EPOCH, "<p>Text</p>", "Text");
+    String html = create(new PullRequestDetails(Instant.EPOCH, "", "abc", List.of(), null,
+        new Mergeability(MergeState.MERGEABLE, List.of()), null, List.of(),
+        List.of(new CommentThread("T1", new Anchor("src/a/A.java", Side.NEW, 3, Side.NEW, 5, true), false, List.of(comment)),
+            new CommentThread("T2", new Anchor("pom.xml", Side.NEW, 0, Side.NEW, 0, false), false, List.of(comment)),
+            new CommentThread("", null, false, List.of(comment))),
+        List.of(), List.of(), false, List.of()));
+    assertTrue(html.contains("<a href=\"#\" data-thread=\"T1\" title=\"src/a/A.java\">A.java:3-5</a>"
+        + " <span class=\"muted\">src/a (outdated)</span>"), html);
+    assertTrue(html.contains("title=\"pom.xml\">pom.xml</a>"), html);
+    assertEquals(2, html.split("<a href=\"#\"", -1).length - 1);
   }
 
   @Test

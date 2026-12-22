@@ -7,6 +7,7 @@ import java.time.format.FormatStyle;
 import java.util.List;
 import java.util.regex.Pattern;
 
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Anchor;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Check;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CheckState;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Comment;
@@ -116,6 +117,14 @@ final class PullRequestPage {
   }
 
   private void addStatus( PullRequestDetails details ) {
+    addTitle("Builds", details.checks().size());
+    html.append("<div class=\"wrapped\"><table class=\"list\">");
+    for (Check check : details.checks()) {
+      addRow(symbol(check.state() == CheckState.SUCCESSFUL, check.state() == CheckState.FAILED)
+          + link(check.url(), check.name()), check.state().label);
+    }
+    html.append("</table></div>");
+
     addTitle("Merge", -1);
     MergeState state = details.mergeability().state();
     html.append("<div class=\"wrapped\">").append(symbol(state == MergeState.MERGEABLE || state == MergeState.MERGED,
@@ -136,14 +145,6 @@ final class PullRequestPage {
           + escape(reviewer.name()), status.label);
     }
     html.append("</table>");
-
-    addTitle("Builds", details.checks().size());
-    html.append("<div class=\"wrapped\"><table class=\"list\">");
-    for (Check check : details.checks()) {
-      addRow(symbol(check.state() == CheckState.SUCCESSFUL, check.state() == CheckState.FAILED)
-          + link(check.url(), check.name()), check.state().label);
-    }
-    html.append("</table></div>");
   }
 
   private void addDescription( String description ) {
@@ -160,9 +161,8 @@ final class PullRequestPage {
     addTitle("Comments", threads.stream().mapToInt(thread -> thread.comments().size()).sum());
     for (CommentThread thread : threads) {
       html.append("<div class=\"thread\">");
-      if (!thread.location().isEmpty() || thread.resolved()) {
-        html.append("<div>")
-            .append(thread.location().isEmpty() ? "" : "<code>" + escape(thread.location()) + "</code> ")
+      if (thread.anchor() != null || thread.resolved()) {
+        html.append("<div>").append(thread.anchor() != null ? location(thread) : "")
             .append(thread.resolved() ? "<span class=\"badge\">Resolved</span>" : "").append("</div>");
       }
       for (int i = 0; i < thread.comments().size(); i++) {
@@ -174,6 +174,16 @@ final class PullRequestPage {
       }
       html.append("</div>");
     }
+  }
+
+  /**
+   * @return Link to the comment on tab Changes.
+   */
+  private static String location( CommentThread thread ) {
+    Anchor anchor = thread.anchor();
+    return "<a href=\"#\" data-thread=\"" + escape(thread.id()) + "\" title=\"" + escape(anchor.path()) + "\">"
+        + escape(anchor.fileName()) + (anchor.line() > 0 ? ":" + anchor.lines() : "") + "</a> <span class=\"muted\">"
+        + escape(anchor.folder()) + (anchor.outdated() ? " (outdated)" : "") + "</span> ";
   }
 
   private void addCommits( List<Commit> commits ) {

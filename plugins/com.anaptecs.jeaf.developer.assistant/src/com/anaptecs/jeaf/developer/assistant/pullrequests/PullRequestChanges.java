@@ -105,6 +105,11 @@ final class PullRequestChanges extends Composite {
   private int startDifference;
 
   /**
+   * ID of the conversation that is shown after the file is loaded or <code>null</code>.
+   */
+  private String startThread;
+
+  /**
    * Last search for people or <code>null</code>.
    */
   private Job peopleSearch;
@@ -229,6 +234,30 @@ final class PullRequestChanges extends Composite {
     startDifference = step;
   }
 
+  /**
+   * Shows a conversation, for outdated ones above the lines.
+   */
+  void showThread( String id ) {
+    // The error is already shown if the files could not be loaded
+    if (files.isEmpty()) {
+      return;
+    }
+    CommentThread thread = threads.stream().filter(other -> other.id().equals(id)).findFirst().orElse(null);
+    ChangedFile commentedFile = thread == null ? null
+        : files.stream().filter(changedFile -> DiffPage.belongsTo(thread, changedFile)).findFirst().orElse(null);
+    if (commentedFile == null) {
+      MessageDialog.openInformation(getShell(), "Pull Request", "The file is no longer part of the changes.");
+      return;
+    }
+    tree.setSelection(new StructuredSelection(commentedFile), true);
+    if (loading) {
+      startThread = id;
+    }
+    else if (pageLoaded) {
+      call("showThread", GSON.toJsonTree(id));
+    }
+  }
+
   private boolean evaluateDifference( int step, boolean fromEdge ) {
     return Boolean.TRUE.equals(evaluate("return showDifference(" + step + ", " + fromEdge + ");"));
   }
@@ -311,6 +340,7 @@ final class PullRequestChanges extends Composite {
     pageLoaded = false;
     loading = true;
     startDifference = 0;
+    startThread = null;
     token = "";
     showTitle();
     Job job = Job.create("Loading changes of " + newFile.name(), monitor -> {
@@ -369,6 +399,9 @@ final class PullRequestChanges extends Composite {
     loading = false;
     if (startDifference != 0) {
       evaluateDifference(startDifference, true);
+    }
+    if (startThread != null) {
+      call("showThread", GSON.toJsonTree(startThread));
     }
   }
 

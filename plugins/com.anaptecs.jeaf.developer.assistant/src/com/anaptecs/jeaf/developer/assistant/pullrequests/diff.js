@@ -380,6 +380,14 @@ function update(newState) {
   document.querySelectorAll('tr.new .editor').forEach(updateButtons);
 }
 
+function showThread(id) {
+  const thread = threadNode(id);
+  thread?.querySelector('details')?.setAttribute('open', '');
+  document.querySelectorAll('.thread.shown').forEach(node => node.classList.remove('shown'));
+  thread?.classList.add('shown');
+  thread?.scrollIntoView({ block: 'center' });
+}
+
 function restoreEditors(editors) {
   editors.forEach(editor => openEditor(editor, false));
 }

@@ -39,7 +39,7 @@ public final class PullRequestEditor extends EditorPart {
   @Override
   public void createPartControl( Composite parent ) {
     tabs = new CTabFolder(parent, SWT.BOTTOM | SWT.FLAT);
-    addTab("Overview", new PullRequestOverview(tabs, session));
+    addTab("Overview", new PullRequestOverview(tabs, session, this::showThread));
     changes = new PullRequestChanges(tabs, session, ((PullRequestEditorInput) getEditorInput()).files());
     addTab("Changes", changes);
     tabs.setSelection(0);
@@ -56,11 +56,23 @@ public final class PullRequestEditor extends EditorPart {
           changes.showDifference(step);
         }
         else {
-          tabs.setSelection(1);
-          setFocus();
+          showChanges();
         }
       }
     };
+  }
+
+  private void showChanges( ) {
+    tabs.setSelection(1);
+    setFocus();
+  }
+
+  private void showThread( String id ) {
+    // Editor may be closed in the meantime
+    if (!tabs.isDisposed()) {
+      showChanges();
+      changes.showThread(id);
+    }
   }
 
   IAction getNextDifference( ) {

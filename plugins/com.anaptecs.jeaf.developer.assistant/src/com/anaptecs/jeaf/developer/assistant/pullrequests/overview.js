@@ -1,4 +1,4 @@
-/* Divider between the two columns */
+/* Divider between the columns and links to the comments on tab Changes */
 'use strict';
 
 const MIN_WIDTH = 120;
@@ -6,10 +6,16 @@ const MIN_WIDTH = 120;
 const divider = document.getElementById('divider');
 const columns = divider.parentElement;
 
+/** New width or 0 if the divider was not moved. */
 let width = 0;
+
+function send(message) {
+  location.href = SCHEME + TOKEN + ':' + encodeURIComponent(JSON.stringify(message));
+}
 
 divider.addEventListener('mousedown', event => {
   event.preventDefault();
+  width = 0;
   document.body.classList.add('resizing');
 });
 
@@ -22,11 +28,23 @@ document.addEventListener('mousemove', event => {
 });
 
 document.addEventListener('mouseup', () => {
-  if (document.body.classList.contains('resizing')) {
-    document.body.classList.remove('resizing');
-    // Stored by Eclipse
-    if (width) {
-      location.href = SCHEME + TOKEN + ':' + encodeURIComponent(JSON.stringify({ width }));
-    }
+  document.body.classList.remove('resizing');
+  if (width) {
+    send({ action: 'resize', width });
+    width = 0;
+  }
+});
+
+divider.addEventListener('dblclick', () => {
+  columns.style.removeProperty('--status-width');
+  send({ action: 'resize', width: 0 });
+});
+
+document.addEventListener('click', event => {
+  const link = event.target.closest('[data-thread]');
+  // Texts of comments are written by others
+  if (link && !link.closest('.text')) {
+    event.preventDefault();
+    send({ action: 'show', thread: link.dataset.thread });
   }
 });

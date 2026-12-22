@@ -2,6 +2,7 @@ package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -261,6 +262,11 @@ class PullRequestJobsTest {
       Browser nextPage = getInUI(( ) -> find(nextTabs, Browser.class, browser -> true));
       waitFor(nextPage, "document.querySelector('.status')", "Details are not shown");
       assertEquals("300", script(nextPage, width));
+
+      // Back to the default
+      script(nextPage, "document.getElementById('divider').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
+      assertNotEquals("300", script(nextPage, width));
+      waitFor(( ) -> PullRequestOverview.getSettings().getInt(PullRequestOverview.STATUS_WIDTH) == 0, "Width was not reset");
     }
   }
 
@@ -354,6 +360,28 @@ class PullRequestJobsTest {
     ui(( ) -> Stream.of(find(tabs.getItem(1).getControl(), ToolBar.class, bar -> true).getItems())
         .filter(item -> text.equals(item.getToolTipText())).findFirst().orElseThrow()
         .notifyListeners(SWT.Selection, new Event()));
+  }
+
+  @Test
+  void openCommentFromOverview( ) throws Exception {
+    try (FakeServer server = new FakeServer(request -> Response.ok(details()))) {
+      open(server, uri -> Optional.of(new ServerLogin("user", "token")));
+      CTabFolder tabs = tabs(waitForEditor());
+      Browser overview = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
+      Browser page = getInUI(( ) -> find(tabs.getItem(1).getControl(), Browser.class, browser -> true));
+      waitFor(overview, "document.querySelector('[data-thread]')", "Details are not shown");
+      String shown = "document.querySelector('.thread.shown details[open]')";
+      // First while another file is shown, then again for the same file
+      select(tabs, 1);
+      waitFor(page, "document.querySelector('td.code')?.textContent === 'added'", "File is not shown");
+      for (int i = 0; i < 2; i++) {
+        script(overview, "document.querySelector('[data-thread]').click()");
+        waitFor(page, shown, "Comment is not shown");
+        assertEquals(1, getInUI(tabs::getSelectionIndex));
+        script(page, "document.querySelector('.thread.shown').classList.remove('shown')");
+        ui(( ) -> tabs.setSelection(0));
+      }
+    }
   }
 
   @Test
