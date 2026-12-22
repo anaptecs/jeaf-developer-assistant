@@ -14,6 +14,10 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import com.anaptecs.jeaf.developer.assistant.pullrequests.FakeServer.Response;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.BranchDeletion;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeMethod;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeRequest;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MessageType;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Check;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CheckState;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Comment;
@@ -22,13 +26,24 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mer
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mergeability;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Reviewer;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 
 class GitHubServerTest {
   private static final ServerLogin LOGIN = new ServerLogin("user", "token");
 
+  private static final PullRequest PULL_REQUEST = PullRequestBranchTest.pullRequest(false);
+
+  private static final MergeMethod SQUASH =
+      new MergeMethod("SQUASH", "Squash and merge", MessageType.COMPLETE, "Title (#7)");
+
   static final String DETAILS = """
-      { "data": { "repository": { "pullRequest": {
-        "createdAt": "2026-12-19T08:00:00Z", "bodyHTML": "<p><b>Important</b> change</p>",
+      { "data": { "viewer": { "login": "ben" }, "repository": {
+        "viewerDefaultMergeMethod": "SQUASH", "mergeCommitAllowed": true, "squashMergeAllowed": true,
+        "rebaseMergeAllowed": false, "deleteBranchOnMerge": false, "pullRequest": {
+        "createdAt": "2026-12-19T08:00:00Z", "bodyHTML": "<p><b>Important</b> change</p>", "state": "OPEN",
+        "headRefOid": "abcdef", "headRepository": { "viewerPermission": "WRITE" },
+        "mergeHeadline": "Merge pull request #7", "mergeBody": "Title", "squashHeadline": "Title (#7)", "squashBody": "",
         "mergeable": "MERGEABLE", "mergeStateStatus": "BLOCKED",
         "reviewRequests": { "nodes": [ { "requestedReviewer": { "login": "anna" } }, { "requestedReviewer": {} } ] },
         "latestOpinionatedReviews": { "nodes": [
@@ -149,7 +164,142 @@ class GitHubServerTest {
       assertEquals(List.of("bbb", "aaa"), details.commits().stream().map(Commit::id).toList());
       assertEquals(List.of("Jane Doe", "jane"), details.commits().stream().map(Commit::author).toList());
       assertEquals(List.of("Only 2 of 120 entries are shown (commits)."), details.problems());
+      assertEquals("abcdef", details.headCommit());
+      assertEquals(ReviewStatus.CHANGES_REQUESTED, details.myReview());
+      // Default comes first
+      assertEquals(new MergeOptions(List.of(SQUASH,
+          new MergeMethod("MERGE", "Create a merge commit", MessageType.COMPLETE, "Merge pull request #7\n\nTitle")),
+          BranchDeletion.OPTIONAL), details.mergeOptions());
+      assertEquals(1, server.requests.size());
     }
+  }
+
+  @Test
+  void branchDeletion( ) throws Exception {
+    assertEquals(BranchDeletion.AUTOMATIC,
+        branchDeletion(DETAILS.replace("\"deleteBranchOnMerge\": false", "\"deleteBranchOnMerge\": true")));
+    assertEquals(BranchDeletion.NOT_POSSIBLE,
+        branchDeletion(DETAILS.replace("\"viewerPermission\": \"WRITE\"", "\"viewerPermission\": \"READ\"")));
+  }
+
+  private static BranchDeletion branchDeletion( String details ) throws Exception {
+    try (FakeServer server = new FakeServer(request -> Response.ok(details))) {
+      return loadDetails(server).mergeOptions().branchDeletion();
+    }
+  }
+
+  @Test
+  void mergeabilityIsCheckedInTheBackground( ) throws Exception {
+    try (FakeServer server = new FakeServer(request -> Response.ok(request.body().contains("createdAt")
+        ? DETAILS.replace("\"mergeable\": \"MERGEABLE\"", "\"mergeable\": \"UNKNOWN\"") : state("CLEAN", "abcdef")))) {
+      assertEquals(MergeState.MERGEABLE, loadDetails(server).mergeability().state());
+      assertEquals(2, server.requests.size());
+    }
+  }
+
+  @Test
+  void mergedPullRequest( ) throws Exception {
+    try (FakeServer server = new FakeServer(request -> Response.ok(DETAILS
+        .replace("\"state\": \"OPEN\"", "\"state\": \"MERGED\"").replace("\"mergeable\": \"MERGEABLE\"", "\"mergeable\": \"UNKNOWN\"")))) {
+      PullRequestDetails details = loadDetails(server);
+      assertEquals(MergeState.MERGED, details.mergeability().state());
+      assertFalse(details.open());
+      assertEquals(1, server.requests.size());
+    }
+  }
+
+  @Test
+  void reviews( ) throws Exception {
+    assertEquals(List.of("addPullRequestReview {\"pullRequestId\":\"PR\",\"commitOID\":\"abcdef\",\"event\":\"APPROVE\"}"),
+        review(ReviewAction.APPROVE, "abcdef"));
+    assertEquals(
+        List.of("addPullRequestReview {\"pullRequestId\":\"PR\",\"commitOID\":\"abcdef\",\"event\":\"REQUEST_CHANGES\","
+            + "\"body\":\"Too long\"}"),
+        review(ReviewAction.REQUEST_CHANGES, "abcdef"));
+    // Own review and not the one of another user
+    assertEquals(List.of("dismissPullRequestReview {\"pullRequestReviewId\":\"R2\",\"message\":\"Review withdrawn\"}"),
+        review(ReviewAction.WITHDRAW, "abcdef"));
+    assertEquals(List.of(PullRequestServer.NEW_COMMITS), review(ReviewAction.APPROVE, "older"));
+  }
+
+  @Test
+  void merge( ) throws Exception {
+    String merge = "mergePullRequest {\"pullRequestId\":\"PR\",\"expectedHeadOid\":\"abcdef\",\"mergeMethod\":\"SQUASH\"";
+    assertEquals(List.of(merge + ",\"commitHeadline\":\"Subject\",\"commitBody\":\"Text\\nMore\"}",
+        "deleteRef {\"refId\":\"REF\"}"), merge("CLEAN", new MergeRequest(SQUASH, "Subject\n\nText\nMore\n", true)));
+    assertEquals(List.of(merge + ",\"commitHeadline\":\"Subject\",\"commitBody\":\"\"}"),
+        merge("UNSTABLE", new MergeRequest(SQUASH, "Subject", false)));
+    // Default message of GitHub
+    assertEquals(List.of(merge + "}"), merge("CLEAN", new MergeRequest(SQUASH, " \n", false)));
+    assertEquals(List.of("mergePullRequest {\"pullRequestId\":\"PR\",\"expectedHeadOid\":\"abcdef\",\"mergeMethod\":\"REBASE\"}"),
+        merge("CLEAN", new MergeRequest(new MergeMethod("REBASE", "Rebase", MessageType.NONE, ""), "", false)));
+  }
+
+  @Test
+  void rulesAreNotBypassed( ) throws Exception {
+    assertEquals(List.of("The pull request was not merged. Can't be merged yet. Required reviews or checks are missing."),
+        merge("BLOCKED", new MergeRequest(SQUASH, "", true)));
+  }
+
+  @Test
+  void failedMerge( ) throws Exception {
+    String error = "{\"data\":{\"mergePullRequest\":null},\"errors\":[{\"path\":[\"mergePullRequest\"],\"message\":\"Not allowed.\"}]}";
+    MergeRequest request = new MergeRequest(SQUASH, "", true);
+    // Branch must not be deleted
+    assertEquals(List.of("mergePullRequest", "Not allowed."),
+        change(server -> server.merge(PULL_REQUEST, "abcdef", request, LOGIN), "CLEAN", "mergePullRequest", error).stream()
+            .map(text -> text.replaceFirst(" \\{.*", "")).toList());
+    assertEquals(
+        List.of("mergePullRequest", "deleteRef",
+            "The pull request was merged, but its source branch was not deleted: Not allowed."),
+        change(server -> server.merge(PULL_REQUEST, "abcdef", request, LOGIN), "CLEAN", "deleteRef", error).stream()
+            .map(text -> text.replaceFirst(" \\{.*", "")).toList());
+  }
+
+  private interface Change {
+    void run( GitHubServer server ) throws Exception;
+  }
+
+  private static List<String> review( ReviewAction action, String headCommit ) throws Exception {
+    return change(server -> server.review(PULL_REQUEST, headCommit, action, "Too long", LOGIN), "CLEAN", null, null);
+  }
+
+  private static List<String> merge( String mergeState, MergeRequest request ) throws Exception {
+    return change(server -> server.merge(PULL_REQUEST, "abcdef", request, LOGIN), mergeState, null, null);
+  }
+
+  /**
+   * @param failing Mutation that is answered with the error or <code>null</code>.
+   * @return Mutations with their input, followed by the message of the exception.
+   */
+  private static List<String> change( Change change, String mergeState, String failing, String error ) throws Exception {
+    List<String> result = new ArrayList<>();
+    try (FakeServer server = new FakeServer(request -> {
+      JsonObject body = JsonParser.parseString(request.body()).getAsJsonObject();
+      String query = body.get("query").getAsString();
+      if (!query.startsWith("mutation")) {
+        return Response.ok(state(mergeState, "abcdef"));
+      }
+      String mutation = query.replaceFirst("(?s).*?\\{ (\\w+).*", "$1");
+      result.add(mutation + " " + body.getAsJsonObject("variables").get("input"));
+      return Response.ok(mutation.equals(failing) ? error : "{\"data\":{\"" + mutation + "\":{\"clientMutationId\":null}}}");
+    })) {
+      change.run(new GitHubServer(new JsonClient(), server.uri()));
+    }
+    catch (IOException e) {
+      result.add(e.getMessage());
+    }
+    return result;
+  }
+
+  private static String state( String mergeState, String headCommit ) {
+    return """
+        { "data": { "viewer": { "login": "ben" }, "repository": { "pullRequest": {
+          "id": "PR", "state": "OPEN", "mergeable": "MERGEABLE", "mergeStateStatus": "%s", "headRefOid": "%s",
+          "headRef": { "id": "REF" }, "latestOpinionatedReviews": { "nodes": [
+            { "id": "R1", "state": "APPROVED", "author": { "login": "anna" } },
+            { "id": "R2", "state": "APPROVED", "author": { "login": "ben" } } ] } } } } }
+        """.formatted(mergeState, headCommit);
   }
 
   @Test
@@ -171,7 +321,7 @@ class GitHubServerTest {
   }
 
   private static PullRequestDetails loadDetails( FakeServer server ) throws Exception {
-    return new GitHubServer(new JsonClient(), server.uri()).loadDetails(PullRequestBranchTest.pullRequest(false), LOGIN);
+    return new GitHubServer(new JsonClient(), server.uri()).loadDetails(PULL_REQUEST, LOGIN);
   }
 
   private String errorFor( Response response ) throws Exception {

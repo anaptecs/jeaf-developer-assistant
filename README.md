@@ -5,8 +5,9 @@ Collection of tools that improve productivity when working with Eclipse.
 - **Pull Requests:** view with the open pull requests of all projects in the workspace, from GitHub and Bitbucket Data Center.
   Double-click opens a pull request in the browser. The context menu also opens it in Eclipse and checks out its branch.
   The editor in Eclipse shows description, merge status, reviewers, builds, comments and commits on tab *Overview* and the changed files on tab *Changes*.
+  Pull requests can also be approved and merged there, changes can be requested and the own review can be withdrawn.
   Open it with *Window → Show View → Other... → JEAF → Pull Requests*.
-  The logins stored in EGit are used. For GitHub this has to be a token that is allowed to read pull requests.
+  The logins stored in EGit are used. For GitHub this has to be a token that is allowed to read pull requests. To review and merge them, it also needs write access to pull requests and contents.
 - **App Nap (macOS only):** App Nap is switched off while Eclipse is running, so that Eclipse is not throttled in the background.
   The Mac can still go to sleep when idle.
   To disable it, uncheck *JEAF Developer Assistant* in *Settings → General → Startup and Shutdown* and restart Eclipse.

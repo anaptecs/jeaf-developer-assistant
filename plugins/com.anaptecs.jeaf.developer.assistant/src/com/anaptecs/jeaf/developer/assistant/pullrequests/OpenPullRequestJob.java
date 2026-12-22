@@ -25,12 +25,19 @@ final class OpenPullRequestJob extends Job {
 
   private final PullRequestLoader loader;
 
-  OpenPullRequestJob( PullRequest pullRequest, LocalRepository local, Logins logins, PullRequestLoader loader ) {
+  private final Runnable changeListener;
+
+  /**
+   * @param changeListener Called after the pull request may have been changed in the editor.
+   */
+  OpenPullRequestJob( PullRequest pullRequest, LocalRepository local, Logins logins, PullRequestLoader loader,
+      Runnable changeListener ) {
     super("Loading pull request #" + pullRequest.number());
     this.pullRequest = pullRequest;
     this.local = local;
     this.logins = logins;
     this.loader = loader;
+    this.changeListener = changeListener;
     // Shows progress in a dialog
     setUser(true);
   }
@@ -50,8 +57,8 @@ final class OpenPullRequestJob extends Job {
       if (monitor.isCanceled()) {
         return Status.CANCEL_STATUS;
       }
-      PlatformUI.getWorkbench().getDisplay().asyncExec(
-          ( ) -> CompareUI.openCompareEditor(new PullRequestInput(pullRequest, local, details, changes)));
+      PlatformUI.getWorkbench().getDisplay().asyncExec(( ) -> CompareUI
+          .openCompareEditor(new PullRequestInput(pullRequest, local, details, changes, loader, changeListener)));
       return Status.OK_STATUS;
     }
     finally {

@@ -28,8 +28,8 @@ class PullRequestPageTest {
 
   @Test
   void valuesAreEscaped( ) {
-    String html = create(new PullRequestDetails(Instant.EPOCH, "<p>Text</p>",
-        List.of(new Reviewer(TAG, ReviewStatus.APPROVED)), new Mergeability(MergeState.BLOCKED, List.of(TAG)),
+    String html = create(new PullRequestDetails(Instant.EPOCH, "<p>Text</p>", "abc",
+        List.of(new Reviewer(TAG, ReviewStatus.APPROVED)), null, new Mergeability(MergeState.BLOCKED, List.of(TAG)), null,
         List.of(new Check(TAG, CheckState.FAILED, "https://ci.example.org/?a=1&b=\"" + TAG),
             new Check("script", CheckState.FAILED, "javascript:alert(1)")),
         List.of(new CommentThread(TAG, true, List.of(new Comment(TAG, Instant.EPOCH, "<p>Comment</p>")))),
@@ -47,15 +47,15 @@ class PullRequestPageTest {
   @Test
   void linksAreNotOpenedInNewWindows( ) {
     String html = create(new PullRequestDetails(Instant.EPOCH,
-        "<a target=\"_blank\" rel=\"x\" href=\"https://a.org\">A</a> <code>target=\"_blank\"</code>", List.of(),
-        new Mergeability(MergeState.MERGEABLE, List.of()), List.of(), List.of(), List.of(), List.of()));
+        "<a target=\"_blank\" rel=\"x\" href=\"https://a.org\">A</a> <code>target=\"_blank\"</code>", "abc", List.of(), null,
+        new Mergeability(MergeState.MERGEABLE, List.of()), null, List.of(), List.of(), List.of(), List.of()));
     assertTrue(html.contains("<a rel=\"x\" href=\"https://a.org\">A</a> <code>target=\"_blank\"</code>"), html);
   }
 
   private static String create( PullRequestDetails details ) {
     return PullRequestPage.create(new PullRequest(
         new RemoteRepository(ServerType.GITHUB, URI.create("https://github.com"), TAG, TAG), 7, TAG, TAG, TAG, TAG,
-        Instant.EPOCH, true, false, "https://github.com/a/b/pull/7", false, false), details,
+        Instant.EPOCH, true, false, "https://github.com/a/b/pull/7", false, false), details, false,
         new Colors("#ffffff", "#000000", "#0000ff"));
   }
 }

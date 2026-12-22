@@ -2,6 +2,7 @@ package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
 import java.io.IOException;
 import java.net.URI;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -13,6 +14,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
+import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.BranchDeletion;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeMethod;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeRequest;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MessageType;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Check;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CheckState;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Comment;
@@ -46,9 +51,14 @@ final class GitHubServer implements PullRequestServer {
 
   private static final String DETAILS = """
       query($owner: String!, $name: String!, $number: Int!) {
+        viewer { login }
         repository(owner: $owner, name: $name) {
+          viewerDefaultMergeMethod mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge
           pullRequest(number: $number) {
-            createdAt bodyHTML mergeable mergeStateStatus
+            createdAt bodyHTML state mergeable mergeStateStatus headRefOid
+            headRepository { viewerPermission }
+            mergeHeadline: viewerMergeHeadlineText(mergeType: MERGE) mergeBody: viewerMergeBodyText(mergeType: MERGE)
+            squashHeadline: viewerMergeHeadlineText(mergeType: SQUASH) squashBody: viewerMergeBodyText(mergeType: SQUASH)
             reviewRequests(first: 100) { nodes { requestedReviewer {
               ... on User { login } ... on Bot { login } ... on Mannequin { login } } } }
             latestOpinionatedReviews(first: 100) { nodes { state author { login } } }
@@ -65,6 +75,30 @@ final class GitHubServer implements PullRequestServer {
         }
       }
       """;
+
+  /**
+   * Current state that is needed to change a pull request.
+   */
+  private static final String STATE = """
+      query($owner: String!, $name: String!, $number: Int!) {
+        viewer { login }
+        repository(owner: $owner, name: $name) {
+          pullRequest(number: $number) {
+            id state mergeable mergeStateStatus headRefOid headRef { id }
+            latestOpinionatedReviews(first: 100) { nodes { id state author { login } } }
+          }
+        }
+      }
+      """;
+
+  private static final Set<String> WRITE_PERMISSIONS = Set.of("WRITE", "MAINTAIN", "ADMIN");
+
+  /**
+   * GitHub checks in the background whether a pull request can be merged.
+   */
+  private static final int STATE_ATTEMPTS = 4;
+
+  private static final Duration STATE_PAUSE = Duration.ofSeconds(1);
 
   private final JsonClient client;
 
@@ -111,15 +145,10 @@ final class GitHubServer implements PullRequestServer {
   @Override
   public PullRequestDetails loadDetails( PullRequest pullRequest, ServerLogin login )
     throws IOException, InterruptedException {
-    JsonObject variables = new JsonObject();
-    variables.addProperty("owner", pullRequest.repository().owner());
-    variables.addProperty("name", pullRequest.repository().name());
-    variables.addProperty("number", pullRequest.number());
-    JsonObject response = query(DETAILS, variables, login);
-    if (!(response.getAsJsonObject("data").get("repository") instanceof JsonObject repository)
-        || !(repository.get("pullRequest") instanceof JsonObject details)) {
-      throw new IOException(errorMessage(response, "repository"));
-    }
+    JsonObject response = queryPullRequest(DETAILS, pullRequest, login);
+    JsonObject repository = response.getAsJsonObject("data").getAsJsonObject("repository");
+    JsonObject details = repository.getAsJsonObject("pullRequest");
+    JsonObject state = isStateUnknown(details) ? loadState(pullRequest, login) : response;
 
     // Details without access are missing in the answer
     Set<String> problems = new LinkedHashSet<>();
@@ -137,8 +166,173 @@ final class GitHubServer implements PullRequestServer {
       }
     }
     return new PullRequestDetails(Instant.parse(details.get("createdAt").getAsString()),
-        JsonClient.text(details, "bodyHTML"), toReviewers(details, pullRequest.author(), problems),
-        toMergeability(details), checks, toThreads(details, problems), commits, List.copyOf(problems));
+        JsonClient.text(details, "bodyHTML"), JsonClient.text(details, "headRefOid"),
+        toReviewers(details, pullRequest.author(), problems), toMyReview(response),
+        toMergeability(pullRequest(state)), toMergeOptions(repository, details, pullRequest.fromFork()), checks, toThreads(details, problems), commits, List.copyOf(problems));
+  }
+
+  @Override
+  public void review( PullRequest pullRequest, String headCommit, ReviewAction action, String comment,
+      ServerLogin login ) throws IOException, InterruptedException {
+    JsonObject response = queryPullRequest(STATE, pullRequest, login);
+    JsonObject input = new JsonObject();
+    if (action == ReviewAction.WITHDRAW) {
+      JsonObject review = myReview(response);
+      if (review == null) {
+        throw new IOException("There is no review that can be withdrawn.");
+      }
+      input.add("pullRequestReviewId", review.get("id"));
+      input.addProperty("message", "Review withdrawn");
+      mutate("dismissPullRequestReview", "DismissPullRequestReviewInput", input, login);
+      return;
+    }
+    JsonObject current = pullRequest(response);
+    PullRequestServer.checkHeadCommit(headCommit, JsonClient.text(current, "headRefOid"));
+    input.add("pullRequestId", current.get("id"));
+    input.addProperty("commitOID", headCommit);
+    input.addProperty("event", action.name());
+    if (action == ReviewAction.REQUEST_CHANGES) {
+      input.addProperty("body", comment);
+    }
+    mutate("addPullRequestReview", "AddPullRequestReviewInput", input, login);
+  }
+
+  @Override
+  public void merge( PullRequest pullRequest, String headCommit, MergeRequest request, ServerLogin login )
+    throws IOException, InterruptedException {
+    JsonObject current = pullRequest(loadState(pullRequest, login));
+    PullRequestServer.checkHeadCommit(headCommit, JsonClient.text(current, "headRefOid"));
+    // GitHub would ignore missing reviews and checks if the user is allowed to bypass the rules
+    Mergeability mergeability = toMergeability(current);
+    if (mergeability.state() != MergeState.MERGEABLE) {
+      throw new IOException("The pull request was not merged. " + mergeability.state().label + ". "
+          + String.join(" ", mergeability.reasons()));
+    }
+
+    JsonObject input = new JsonObject();
+    input.add("pullRequestId", current.get("id"));
+    input.addProperty("expectedHeadOid", headCommit);
+    input.addProperty("mergeMethod", request.method().id());
+    if (request.method().messageType() != MessageType.NONE && !request.message().isBlank()) {
+      String[] message = request.message().strip().split("\n", 2);
+      input.addProperty("commitHeadline", message[0].strip());
+      input.addProperty("commitBody", message.length > 1 ? message[1].strip() : "");
+    }
+    mutate("mergePullRequest", "MergePullRequestInput", input, login);
+
+    if (request.deleteBranch() && current.get("headRef") instanceof JsonObject branch) {
+      JsonObject deletion = new JsonObject();
+      deletion.add("refId", branch.get("id"));
+      try {
+        mutate("deleteRef", "DeleteRefInput", deletion, login);
+      }
+      catch (IOException e) {
+        throw PullRequestServer.branchNotDeleted(e);
+      }
+    }
+  }
+
+  private JsonObject loadState( PullRequest pullRequest, ServerLogin login ) throws IOException, InterruptedException {
+    JsonObject response = queryPullRequest(STATE, pullRequest, login);
+    for (int i = 1; i < STATE_ATTEMPTS && isStateUnknown(pullRequest(response)); i++) {
+      Thread.sleep(STATE_PAUSE.toMillis());
+      response = queryPullRequest(STATE, pullRequest, login);
+    }
+    return response;
+  }
+
+  private static boolean isStateUnknown( JsonObject pullRequest ) {
+    return "OPEN".equals(JsonClient.text(pullRequest, "state"))
+        && "UNKNOWN".equals(JsonClient.text(pullRequest, "mergeable"));
+  }
+
+  private JsonObject queryPullRequest( String query, PullRequest pullRequest, ServerLogin login )
+    throws IOException, InterruptedException {
+    JsonObject variables = new JsonObject();
+    variables.addProperty("owner", pullRequest.repository().owner());
+    variables.addProperty("name", pullRequest.repository().name());
+    variables.addProperty("number", pullRequest.number());
+    JsonObject response = query(query, variables, login);
+    if (!(response.getAsJsonObject("data").get("repository") instanceof JsonObject repository)
+        || !(repository.get("pullRequest") instanceof JsonObject)) {
+      throw new IOException(errorMessage(response, "repository"));
+    }
+    return response;
+  }
+
+  private static JsonObject pullRequest( JsonObject response ) {
+    return response.getAsJsonObject("data").getAsJsonObject("repository").getAsJsonObject("pullRequest");
+  }
+
+  private void mutate( String mutation, String inputType, JsonObject input, ServerLogin login )
+    throws IOException, InterruptedException {
+    JsonObject variables = new JsonObject();
+    variables.add("input", input);
+    JsonObject response = query("mutation($input: " + inputType + "!) { " + mutation
+        + "(input: $input) { clientMutationId } }", variables, login);
+    if (response.get("errors") instanceof JsonArray errors && !errors.isEmpty()) {
+      throw new IOException(errorMessage(response, null));
+    }
+  }
+
+  /**
+   * @return Approval or requested changes of the user or <code>null</code>.
+   */
+  private static JsonObject myReview( JsonObject response ) {
+    if (response.getAsJsonObject("data").get("viewer") instanceof JsonObject viewer) {
+      for (JsonObject review : nodes(pullRequest(response), "latestOpinionatedReviews", new HashSet<>())) {
+        if (login(review).equals(JsonClient.text(viewer, "login"))
+            && !"DISMISSED".equals(JsonClient.text(review, "state"))) {
+          return review;
+        }
+      }
+    }
+    return null;
+  }
+
+  private static ReviewStatus toMyReview( JsonObject response ) {
+    JsonObject review = myReview(response);
+    return review == null ? null : toReviewStatus(review);
+  }
+
+  private static ReviewStatus toReviewStatus( JsonObject review ) {
+    return switch (JsonClient.text(review, "state")) {
+      case "APPROVED" -> ReviewStatus.APPROVED;
+      case "CHANGES_REQUESTED" -> ReviewStatus.CHANGES_REQUESTED;
+      default -> ReviewStatus.DISMISSED;
+    };
+  }
+
+  private static MergeOptions toMergeOptions( JsonObject repository, JsonObject details, boolean fromFork ) {
+    List<MergeMethod> methods = new ArrayList<>();
+    if (isTrue(repository, "mergeCommitAllowed")) {
+      methods.add(new MergeMethod("MERGE", "Create a merge commit", MessageType.COMPLETE,
+          message(details, "mergeHeadline", "mergeBody")));
+    }
+    if (isTrue(repository, "squashMergeAllowed")) {
+      methods.add(new MergeMethod("SQUASH", "Squash and merge", MessageType.COMPLETE,
+          message(details, "squashHeadline", "squashBody")));
+    }
+    if (isTrue(repository, "rebaseMergeAllowed")) {
+      methods.add(new MergeMethod("REBASE", "Rebase and merge", MessageType.NONE, ""));
+    }
+    String defaultMethod = JsonClient.text(repository, "viewerDefaultMergeMethod");
+    methods.sort(Comparator.comparing(method -> !method.id().equals(defaultMethod)));
+
+    // Branches of forks are not deleted by GitHub
+    BranchDeletion deletion = !fromFork && isTrue(repository, "deleteBranchOnMerge") ? BranchDeletion.AUTOMATIC
+        : details.get("headRepository") instanceof JsonObject source
+            && WRITE_PERMISSIONS.contains(JsonClient.text(source, "viewerPermission")) ? BranchDeletion.OPTIONAL
+                : BranchDeletion.NOT_POSSIBLE;
+    return new MergeOptions(methods, deletion);
+  }
+
+  private static boolean isTrue( JsonObject object, String name ) {
+    return "true".equals(JsonClient.text(object, name));
+  }
+
+  private static String message( JsonObject details, String headline, String body ) {
+    return (JsonClient.text(details, headline) + "\n\n" + JsonClient.text(details, body)).strip();
   }
 
   /**
@@ -163,11 +357,7 @@ final class GitHubServer implements PullRequestServer {
   private static List<Reviewer> toReviewers( JsonObject details, String author, Set<String> problems ) {
     Map<String, ReviewStatus> reviewers = new LinkedHashMap<>();
     for (JsonObject review : nodes(details, "latestOpinionatedReviews", problems)) {
-      reviewers.put(login(review), switch (JsonClient.text(review, "state")) {
-        case "APPROVED" -> ReviewStatus.APPROVED;
-        case "CHANGES_REQUESTED" -> ReviewStatus.CHANGES_REQUESTED;
-        default -> ReviewStatus.DISMISSED;
-      });
+      reviewers.put(login(review), toReviewStatus(review));
     }
     for (JsonObject review : nodes(details, "reviews", problems)) {
       // Replies of the author are reviews as well
@@ -185,6 +375,13 @@ final class GitHubServer implements PullRequestServer {
   }
 
   private static Mergeability toMergeability( JsonObject details ) {
+    switch (JsonClient.text(details, "state")) {
+      case "MERGED":
+        return new Mergeability(MergeState.MERGED, List.of());
+      case "CLOSED":
+        return new Mergeability(MergeState.CLOSED, List.of());
+      default:
+    }
     if ("CONFLICTING".equals(JsonClient.text(details, "mergeable"))) {
       return new Mergeability(MergeState.CONFLICTS, List.of());
     }

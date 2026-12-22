@@ -7,11 +7,22 @@ import java.util.List;
  * Details of a pull request that are only loaded when it is opened.
  *
  * @param description Description as HTML.
+ * @param headCommit Last commit of the source branch.
+ * @param myReview Review of the user or <code>null</code> if the user has neither approved nor requested changes.
+ * @param mergeOptions <code>null</code> if the options could not be loaded.
  * @param commits Commits, newest first.
  * @param problems Messages about details that are missing or incomplete.
  */
-record PullRequestDetails(Instant created, String description, List<Reviewer> reviewers, Mergeability mergeability,
-    List<Check> checks, List<CommentThread> threads, List<Commit> commits, List<String> problems) {
+record PullRequestDetails(Instant created, String description, String headCommit, List<Reviewer> reviewers,
+    ReviewStatus myReview, Mergeability mergeability, MergeOptions mergeOptions, List<Check> checks,
+    List<CommentThread> threads, List<Commit> commits, List<String> problems) {
+
+  /**
+   * @return <code>true</code> if the pull request is neither merged nor closed.
+   */
+  boolean open( ) {
+    return mergeability.state() != MergeState.MERGED && mergeability.state() != MergeState.CLOSED;
+  }
 
   record Reviewer(String name, ReviewStatus status) {
   }
@@ -35,7 +46,7 @@ record PullRequestDetails(Instant created, String description, List<Reviewer> re
 
   enum MergeState {
     MERGEABLE("Can be merged"), BLOCKED("Can't be merged yet"), CONFLICTS("Has conflicts with the target branch"),
-    UNKNOWN("Unknown");
+    UNKNOWN("Unknown"), MERGED("Merged"), CLOSED("Closed");
 
     final String label;
 

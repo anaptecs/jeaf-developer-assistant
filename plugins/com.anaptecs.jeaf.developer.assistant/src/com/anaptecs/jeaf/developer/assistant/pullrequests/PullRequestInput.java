@@ -11,22 +11,15 @@ import org.eclipse.compare.ITypedElement;
 import org.eclipse.compare.structuremergeviewer.DiffNode;
 import org.eclipse.compare.structuremergeviewer.Differencer;
 import org.eclipse.core.runtime.IProgressMonitor;
-import org.eclipse.jface.resource.JFaceColors;
 import org.eclipse.jgit.diff.DiffEntry;
 import org.eclipse.jgit.diff.DiffEntry.ChangeType;
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.SWTError;
-import org.eclipse.swt.browser.Browser;
-import org.eclipse.swt.browser.LocationListener;
 import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.CTabItem;
-import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Text;
-
-import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestPage.Colors;
 
 /**
  * Compare editor for a pull request with an additional tab for the details. Like on GitHub and Bitbucket, the old
@@ -37,6 +30,10 @@ final class PullRequestInput extends CompareEditorInput {
 
   private final Loaded<PullRequestDetails> details;
 
+  private final PullRequestLoader loader;
+
+  private final Runnable changeListener;
+
   private final DiffNode changes;
 
   /**
@@ -46,11 +43,16 @@ final class PullRequestInput extends CompareEditorInput {
 
   private CTabFolder tabs;
 
+  /**
+   * @param changeListener Called after the pull request may have been changed on the server.
+   */
   PullRequestInput( PullRequest pullRequest, LocalRepository local, Loaded<PullRequestDetails> details,
-      Loaded<List<DiffEntry>> entries ) {
+      Loaded<List<DiffEntry>> entries, PullRequestLoader loader, Runnable changeListener ) {
     super(createConfiguration(pullRequest));
     this.pullRequest = pullRequest;
     this.details = details;
+    this.loader = loader;
+    this.changeListener = changeListener;
     setTitle("#" + pullRequest.number() + " " + pullRequest.title());
     changes = createTree(local, entries.error() == null ? entries.value() : List.of());
     changesMessage = entries.error() != null ? "Unable to load the changes: " + entries.error()
@@ -105,8 +107,7 @@ final class PullRequestInput extends CompareEditorInput {
   @Override
   public Control createContents( Composite parent ) {
     tabs = new CTabFolder(parent, SWT.BOTTOM | SWT.FLAT);
-    addTab("Overview", details.error() == null ? createOverview()
-        : createMessage("Unable to load the details: " + details.error()));
+    addTab("Overview", new PullRequestOverview(tabs, pullRequest, loader, details, changeListener));
     addTab("Changes", changesMessage == null ? super.createContents(tabs) : createMessage(changesMessage));
     tabs.setSelection(0);
     return tabs;
@@ -116,36 +117,6 @@ final class PullRequestInput extends CompareEditorInput {
     CTabItem tab = new CTabItem(tabs, SWT.NONE);
     tab.setText(title);
     tab.setControl(control);
-  }
-
-  private Control createOverview( ) {
-    Browser browser;
-    try {
-      browser = new Browser(tabs, SWT.NONE);
-    }
-    catch (SWTError e) {
-      // e.g. WebKit is not installed on Linux
-      return createMessage("Unable to show the details: " + e.getMessage());
-    }
-    browser.setJavascriptEnabled(false);
-    browser.addLocationListener(LocationListener.changingAdapter(event -> {
-      if (!event.location.startsWith("about:")) {
-        event.doit = false;
-        WebLinks.open(event.location, browser.getShell());
-      }
-    }));
-    // The theme sets the colors of new controls before the next event is processed
-    browser.getDisplay().asyncExec(( ) -> {
-      if (!browser.isDisposed()) {
-        browser.setText(PullRequestPage.create(pullRequest, details.value(), new Colors(css(browser.getBackground()),
-            css(browser.getForeground()), css(JFaceColors.getHyperlinkText(browser.getDisplay())))), false);
-      }
-    });
-    return browser;
-  }
-
-  private static String css( Color color ) {
-    return String.format("#%02x%02x%02x", color.getRed(), color.getGreen(), color.getBlue());
   }
 
   private Control createMessage( String message ) {

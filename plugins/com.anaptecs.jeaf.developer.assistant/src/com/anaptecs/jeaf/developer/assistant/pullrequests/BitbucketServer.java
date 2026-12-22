@@ -6,6 +6,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -16,6 +17,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.Consumer;
 
+import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.BranchDeletion;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeMethod;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeRequest;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MessageType;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Check;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CheckState;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Comment;
@@ -36,6 +41,13 @@ final class BitbucketServer implements PullRequestServer {
   private static final String API = "/rest/api/1.0/";
 
   private static final String BUILD_STATUS_API = "/rest/build-status/1.0/";
+
+  private static final String BRANCH_API = "/rest/branch-utils/1.0/";
+
+  /**
+   * Merge strategies that never create a commit.
+   */
+  private static final Set<String> FAST_FORWARD_ONLY = Set.of("ff-only", "rebase-ff-only");
 
   private static final int PARALLEL_REQUESTS = 6;
 
@@ -60,8 +72,7 @@ final class BitbucketServer implements PullRequestServer {
     try {
       List<Callable<List<JsonObject>>> requests = new ArrayList<>();
       for (RemoteRepository repository : repositories) {
-        requests.add(( ) -> loadPages(API, "projects/" + encode(repository.owner()) + "/repos/" + encode(repository.name())
-            + "/pull-requests?state=OPEN", login));
+        requests.add(( ) -> loadPages(API, repositoryResource(repository) + "/pull-requests?state=OPEN", login));
       }
       List<Future<List<JsonObject>>> responses = executor.invokeAll(requests);
 
@@ -90,16 +101,22 @@ final class BitbucketServer implements PullRequestServer {
   @Override
   public PullRequestDetails loadDetails( PullRequest pullRequest, ServerLogin login )
     throws IOException, InterruptedException {
-    RemoteRepository repository = pullRequest.repository();
-    String resource = "projects/" + encode(repository.owner()) + "/repos/" + encode(repository.name())
-        + "/pull-requests/" + pullRequest.number();
+    String resource = resource(pullRequest);
     JsonObject details = client.get(URI.create(server + API + resource), login.asBasic());
-    String lastCommit = details.getAsJsonObject("fromRef").get("latestCommit").getAsString();
+    String lastCommit = lastCommit(details);
+    MergeState closed = switch (JsonClient.text(details, "state")) {
+      case "MERGED" -> MergeState.MERGED;
+      case "DECLINED" -> MergeState.CLOSED;
+      default -> null;
+    };
 
     ExecutorService executor = Executors.newFixedThreadPool(PARALLEL_REQUESTS);
     try {
-      Future<Mergeability> mergeability = executor.submit(
-          ( ) -> toMergeability(client.get(URI.create(server + API + resource + "/merge"), login.asBasic())));
+      Future<Mergeability> mergeability = executor.submit(( ) -> closed != null ? new Mergeability(closed, List.of())
+          : toMergeability(client.get(URI.create(server + API + resource + "/merge"), login.asBasic())));
+      Future<MergeOptions> mergeOptions = executor.submit(( ) -> toMergeOptions(client.get(
+          URI.create(server + API + repositoryResource(pullRequest.repository()) + "/settings/pull-requests"),
+          login.asBasic())));
       Future<List<Check>> checks =
           executor.submit(( ) -> loadPages(BUILD_STATUS_API, "commits/" + lastCommit + "?", login).stream()
               .map(BitbucketServer::toCheck).toList());
@@ -110,14 +127,118 @@ final class BitbucketServer implements PullRequestServer {
 
       List<String> problems = new ArrayList<>();
       return new PullRequestDetails(Instant.ofEpochMilli(details.get("createdDate").getAsLong()),
-          Markdown.toHtml(JsonClient.text(details, "description")), toReviewers(details),
-          get(mergeability, new Mergeability(MergeState.UNKNOWN, List.of()), "Merge", problems),
+          Markdown.toHtml(JsonClient.text(details, "description")), lastCommit, toReviewers(details),
+          toMyReview(details, login), get(mergeability, new Mergeability(MergeState.UNKNOWN, List.of()), "Merge", problems),
+          get(mergeOptions, null, "Merge options", problems),
           get(checks, List.of(), "Builds", problems), get(threads, List.of(), "Comments", problems),
           get(commits, List.of(), "Commits", problems), problems);
     }
     finally {
       executor.shutdownNow();
     }
+  }
+
+  @Override
+  public void review( PullRequest pullRequest, String headCommit, ReviewAction action, String comment,
+      ServerLogin login ) throws IOException, InterruptedException {
+    JsonObject participant = new JsonObject();
+    participant.addProperty("status", switch (action) {
+      case APPROVE -> "APPROVED";
+      case REQUEST_CHANGES -> "NEEDS_WORK";
+      case WITHDRAW -> "UNAPPROVED";
+    });
+    if (action != ReviewAction.WITHDRAW) {
+      JsonObject current = client.get(URI.create(server + API + resource(pullRequest)), login.asBasic());
+      PullRequestServer.checkHeadCommit(headCommit, lastCommit(current));
+      // Rejected by Bitbucket if there is a newer commit in the meantime
+      participant.addProperty("lastReviewedCommit", headCommit);
+    }
+    client.put(URI.create(server + API + resource(pullRequest) + "/participants/" + encode(loadUserSlug(login))),
+        login.asBasic(), participant);
+  }
+
+  /**
+   * @return Name of the user in addresses, it may differ from the login.
+   */
+  private String loadUserSlug( ServerLogin login ) throws IOException, InterruptedException {
+    for (JsonObject user : loadPages(API, "users?filter=" + encode(login.user()), login)) {
+      if (isUser(user, login)) {
+        return JsonClient.text(user, "slug");
+      }
+    }
+    throw new IOException("User " + login.user() + " was not found.");
+  }
+
+  /**
+   * The mail address can be used as login as well.
+   */
+  private static boolean isUser( JsonObject user, ServerLogin login ) {
+    return login.user().equalsIgnoreCase(JsonClient.text(user, "name"))
+        || login.user().equalsIgnoreCase(JsonClient.text(user, "emailAddress"));
+  }
+
+  @Override
+  public void merge( PullRequest pullRequest, String headCommit, MergeRequest request, ServerLogin login )
+    throws IOException, InterruptedException {
+    URI uri = URI.create(server + API + resource(pullRequest));
+    JsonObject current = client.get(uri, login.asBasic());
+    PullRequestServer.checkHeadCommit(headCommit, lastCommit(current));
+    JsonObject merge = new JsonObject();
+    merge.addProperty("strategyId", request.method().id());
+    if (request.method().messageType() != MessageType.NONE && !request.message().isBlank()) {
+      merge.addProperty("message", request.message().strip());
+    }
+    // Merge checks can't be bypassed, Bitbucket rejects the request
+    client.post(URI.create(uri + "/merge?version=" + current.get("version").getAsInt()), login.asBasic(), merge);
+
+    if (request.deleteBranch()) {
+      try {
+        deleteBranch(current.getAsJsonObject("fromRef"), headCommit, login);
+      }
+      catch (IOException e) {
+        throw PullRequestServer.branchNotDeleted(e);
+      }
+    }
+  }
+
+  private void deleteBranch( JsonObject branch, String expectedCommit, ServerLogin login )
+    throws IOException, InterruptedException {
+    // May be a fork
+    JsonObject repository = branch.getAsJsonObject("repository");
+    JsonObject deletion = new JsonObject();
+    deletion.add("name", branch.get("id"));
+    deletion.addProperty("endPoint", expectedCommit);
+    client.delete(URI.create(server + BRANCH_API + "projects/"
+        + encode(JsonClient.text(repository.getAsJsonObject("project"), "key")) + "/repos/"
+        + encode(JsonClient.text(repository, "slug")) + "/branches"), login.asBasic(), deletion);
+  }
+
+  private static String repositoryResource( RemoteRepository repository ) {
+    return "projects/" + encode(repository.owner()) + "/repos/" + encode(repository.name());
+  }
+
+  private static String resource( PullRequest pullRequest ) {
+    return repositoryResource(pullRequest.repository()) + "/pull-requests/" + pullRequest.number();
+  }
+
+  private static String lastCommit( JsonObject pullRequest ) {
+    return pullRequest.getAsJsonObject("fromRef").get("latestCommit").getAsString();
+  }
+
+  private static MergeOptions toMergeOptions( JsonObject settings ) {
+    JsonObject configuration = settings.getAsJsonObject("mergeConfig");
+    List<MergeMethod> methods = new ArrayList<>();
+    for (JsonElement element : configuration.getAsJsonArray("strategies")) {
+      JsonObject strategy = element.getAsJsonObject();
+      if (strategy.get("enabled").getAsBoolean()) {
+        String id = JsonClient.text(strategy, "id");
+        methods.add(new MergeMethod(id, JsonClient.text(strategy, "name"),
+            FAST_FORWARD_ONLY.contains(id) ? MessageType.NONE : MessageType.WITHOUT_SUBJECT, ""));
+      }
+    }
+    String defaultMethod = JsonClient.text(configuration.getAsJsonObject("defaultStrategy"), "id");
+    methods.sort(Comparator.comparing(method -> !method.id().equals(defaultMethod)));
+    return new MergeOptions(methods, BranchDeletion.OPTIONAL);
   }
 
   private static <T> T get( Future<T> response, T defaultValue, String name, List<String> problems )
@@ -136,14 +257,32 @@ final class BitbucketServer implements PullRequestServer {
     List<Reviewer> reviewers = new ArrayList<>();
     for (JsonElement element : details.getAsJsonArray("reviewers")) {
       JsonObject reviewer = element.getAsJsonObject();
-      reviewers.add(new Reviewer(displayName(reviewer.getAsJsonObject("user")),
-          switch (JsonClient.text(reviewer, "status")) {
-            case "APPROVED" -> ReviewStatus.APPROVED;
-            case "NEEDS_WORK" -> ReviewStatus.CHANGES_REQUESTED;
-            default -> ReviewStatus.PENDING;
-          }));
+      reviewers.add(new Reviewer(displayName(reviewer.getAsJsonObject("user")), toReviewStatus(reviewer)));
     }
     return reviewers;
+  }
+
+  private static ReviewStatus toReviewStatus( JsonObject participant ) {
+    return switch (JsonClient.text(participant, "status")) {
+      case "APPROVED" -> ReviewStatus.APPROVED;
+      case "NEEDS_WORK" -> ReviewStatus.CHANGES_REQUESTED;
+      default -> ReviewStatus.PENDING;
+    };
+  }
+
+  private static ReviewStatus toMyReview( JsonObject details, ServerLogin login ) {
+    for (String role : List.of("reviewers", "participants")) {
+      if (details.get(role) instanceof JsonArray participants) {
+        for (JsonElement element : participants) {
+          JsonObject participant = element.getAsJsonObject();
+          ReviewStatus status = toReviewStatus(participant);
+          if (status != ReviewStatus.PENDING && isUser(participant.getAsJsonObject("user"), login)) {
+            return status;
+          }
+        }
+      }
+    }
+    return null;
   }
 
   private static Mergeability toMergeability( JsonObject merge ) {

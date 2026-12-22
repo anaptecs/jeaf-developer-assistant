@@ -14,6 +14,10 @@ import org.junit.jupiter.api.Test;
 
 import com.anaptecs.jeaf.developer.assistant.pullrequests.FakeServer.Request;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.FakeServer.Response;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.BranchDeletion;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeMethod;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeRequest;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MessageType;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Check;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CheckState;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Comment;
@@ -26,6 +30,13 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Rev
 
 class BitbucketServerTest {
   private static final ServerLogin LOGIN = new ServerLogin("user", "secret");
+
+  private static final String PULL_REQUEST = "/rest/api/1.0/projects/team/repos/jobs/pull-requests/1";
+
+  private static final MergeMethod SQUASH = new MergeMethod("squash", "Squash", MessageType.WITHOUT_SUBJECT, "");
+
+  private static final MergeMethod FAST_FORWARD =
+      new MergeMethod("ff-only", "Fast-forward only", MessageType.NONE, "");
 
   private final List<String> problems = new ArrayList<>();
 
@@ -122,6 +133,80 @@ class BitbucketServerTest {
       assertEquals(List.of(new Commit("abc", "Subject", "Jane Doe", Instant.ofEpochMilli(1766000000000L),
           "https://git.example.org/pr/1/commits/abcdef")), details.commits());
       assertEquals(List.of(), details.problems());
+      assertEquals("abcdef", details.headCommit());
+      assertEquals(ReviewStatus.CHANGES_REQUESTED, details.myReview());
+      // Default comes first, disabled strategies are missing
+      assertEquals(new MergeOptions(List.of(SQUASH, FAST_FORWARD), BranchDeletion.OPTIONAL), details.mergeOptions());
+    }
+  }
+
+  @Test
+  void mergedPullRequest( ) throws Exception {
+    try (FakeServer server = new FakeServer(request -> request.resource().endsWith("/merge") ? new Response(409, "")
+        : request.resource().endsWith("/pull-requests/1")
+            ? Response.ok(answerDetails(request).body().replace("\"OPEN\"", "\"MERGED\"")) : answerDetails(request))) {
+      PullRequestDetails details = loadDetails(server);
+      assertEquals(MergeState.MERGED, details.mergeability().state());
+      assertEquals(List.of(), details.problems());
+    }
+  }
+
+  @Test
+  void reviews( ) throws Exception {
+    try (FakeServer server = new FakeServer(BitbucketServerTest::answerDetails)) {
+      BitbucketServer bitbucket = new BitbucketServer(new JsonClient(), server.uri());
+      bitbucket.review(pullRequest(server), "abcdef", ReviewAction.APPROVE, "", LOGIN);
+      bitbucket.review(pullRequest(server), "abcdef", ReviewAction.REQUEST_CHANGES, "", LOGIN);
+      bitbucket.review(pullRequest(server), "abcdef", ReviewAction.WITHDRAW, "", LOGIN);
+      assertEquals(PullRequestServer.NEW_COMMITS, assertThrows(IOException.class,
+          ( ) -> bitbucket.review(pullRequest(server), "older", ReviewAction.APPROVE, "", LOGIN)).getMessage());
+
+      assertEquals(List.of("{\"status\":\"APPROVED\",\"lastReviewedCommit\":\"abcdef\"}",
+          "{\"status\":\"NEEDS_WORK\",\"lastReviewedCommit\":\"abcdef\"}", "{\"status\":\"UNAPPROVED\"}"),
+          server.requests("PUT").stream().map(Request::body).toList());
+      // Other users with a similar name must not be used
+      assertTrue(server.requests("PUT").stream()
+          .allMatch(request -> request.resource().equals(PULL_REQUEST + "/participants/user_slug")));
+    }
+  }
+
+  @Test
+  void merge( ) throws Exception {
+    try (FakeServer server = new FakeServer(BitbucketServerTest::answerDetails)) {
+      BitbucketServer bitbucket = new BitbucketServer(new JsonClient(), server.uri());
+      bitbucket.merge(pullRequest(server), "abcdef", new MergeRequest(SQUASH, "Text\n", true), LOGIN);
+      bitbucket.merge(pullRequest(server), "abcdef", new MergeRequest(FAST_FORWARD, "", false), LOGIN);
+      assertEquals(PullRequestServer.NEW_COMMITS, assertThrows(IOException.class,
+          ( ) -> bitbucket.merge(pullRequest(server), "older", new MergeRequest(SQUASH, "", true), LOGIN)).getMessage());
+
+      assertEquals(List.of("{\"strategyId\":\"squash\",\"message\":\"Text\"}", "{\"strategyId\":\"ff-only\"}"),
+          server.requests("POST").stream().map(Request::body).toList());
+      assertTrue(server.requests("POST").stream()
+          .allMatch(request -> request.resource().equals(PULL_REQUEST + "/merge?version=3")));
+      // Source branch is part of a fork
+      assertEquals(List.of("/rest/branch-utils/1.0/projects/%7Ejane/repos/jobs-fork/branches"
+          + " {\"name\":\"refs/heads/feature/x\",\"endPoint\":\"abcdef\"}"),
+          server.requests("DELETE").stream().map(request -> request.resource() + " " + request.body()).toList());
+    }
+  }
+
+  @Test
+  void failedMerge( ) throws Exception {
+    String error = "{\"errors\":[{\"message\":\"Not allowed.\"}]}";
+    MergeRequest request = new MergeRequest(SQUASH, "", true);
+    try (FakeServer server = new FakeServer(
+        r -> "POST".equals(r.method()) ? new Response(409, error) : answerDetails(r))) {
+      assertEquals("Server answered with HTTP 409: Not allowed.", assertThrows(IOException.class,
+          ( ) -> new BitbucketServer(new JsonClient(), server.uri()).merge(pullRequest(server), "abcdef", request, LOGIN))
+              .getMessage());
+      assertEquals(List.of(), server.requests("DELETE"));
+    }
+    try (FakeServer server = new FakeServer(
+        r -> "DELETE".equals(r.method()) ? new Response(400, error) : answerDetails(r))) {
+      assertEquals("The pull request was merged, but its source branch was not deleted: "
+          + "Server answered with HTTP 400: Not allowed.", assertThrows(IOException.class,
+              ( ) -> new BitbucketServer(new JsonClient(), server.uri()).merge(pullRequest(server), "abcdef", request,
+                  LOGIN)).getMessage());
     }
   }
 
@@ -140,20 +225,42 @@ class BitbucketServerTest {
   }
 
   private static PullRequestDetails loadDetails( FakeServer server ) throws Exception {
-    return new BitbucketServer(new JsonClient(), server.uri()).loadDetails(new PullRequest(
-        new RemoteRepository(ServerType.BITBUCKET_DATA_CENTER, server.uri(), "team", "jobs"), 1, "Title", "Jane Doe",
-        "feature/x", "develop", Instant.EPOCH, false, false, "https://git.example.org/pr/1", false, false), LOGIN);
+    return new BitbucketServer(new JsonClient(), server.uri()).loadDetails(pullRequest(server), LOGIN);
+  }
+
+  private static PullRequest pullRequest( FakeServer server ) {
+    return new PullRequest(new RemoteRepository(ServerType.BITBUCKET_DATA_CENTER, server.uri(), "team", "jobs"), 1,
+        "Title", "Jane Doe", "feature/x", "develop", Instant.EPOCH, false, false, "https://git.example.org/pr/1", false,
+        false);
   }
 
   private static Response answerDetails( Request request ) {
-    String pullRequest = "/rest/api/1.0/projects/team/repos/jobs/pull-requests/1";
+    String pullRequest = PULL_REQUEST;
+    if ("DELETE".equals(request.method())) {
+      return new Response(204, "");
+    }
+    if (!"GET".equals(request.method())) {
+      return Response.ok("{}");
+    }
+    if (request.resource().startsWith("/rest/api/1.0/users?filter=user&")) {
+      return page(null, "{ \"name\": \"user2\", \"slug\": \"user2\" }, { \"name\": \"User\", \"slug\": \"user_slug\" }");
+    }
+    if (request.resource().equals("/rest/api/1.0/projects/team/repos/jobs/settings/pull-requests")) {
+      return Response.ok("""
+          { "mergeConfig": { "defaultStrategy": { "id": "squash" }, "strategies": [
+            { "id": "no-ff", "name": "Merge commit", "enabled": false },
+            { "id": "ff-only", "name": "Fast-forward only", "enabled": true },
+            { "id": "squash", "name": "Squash", "enabled": true } ] } }
+          """);
+    }
     String resource = request.resource().replaceFirst("[?]&limit=100&start=0$", "");
     if (resource.equals(pullRequest)) {
       return Response.ok("""
           { "createdDate": 1766000000000, "description": "**Important** <b>change</b>\\n[link](javascript:alert)",
-            "fromRef": { "latestCommit": "abcdef" }, "reviewers": [
+            "state": "OPEN", "version": 3, "fromRef": { "id": "refs/heads/feature/x", "latestCommit": "abcdef",
+              "repository": { "slug": "jobs-fork", "project": { "key": "~jane" } } }, "reviewers": [
               { "user": { "displayName": "Anna" }, "status": "APPROVED" },
-              { "user": { "displayName": "Ben" }, "status": "NEEDS_WORK" },
+              { "user": { "name": "User", "displayName": "Ben" }, "status": "NEEDS_WORK" },
               { "user": { "displayName": "Carl" }, "status": "UNAPPROVED" } ] }
           """);
     }

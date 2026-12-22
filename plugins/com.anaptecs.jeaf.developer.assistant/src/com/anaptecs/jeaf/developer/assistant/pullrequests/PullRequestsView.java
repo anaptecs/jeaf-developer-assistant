@@ -176,7 +176,12 @@ public class PullRequestsView extends ViewPart {
 
   private void openInEclipse( PullRequest pullRequest ) {
     // Work tree is not changed, so any clone can be used
-    new OpenPullRequestJob(pullRequest, clones(pullRequest).get(0), logins, loader).schedule();
+    new OpenPullRequestJob(pullRequest, clones(pullRequest).get(0), logins, loader, ( ) -> {
+      // Editor may be open longer than the view
+      if (!table.getControl().isDisposed()) {
+        refresh();
+      }
+    }).schedule();
   }
 
   private void checkOut( PullRequest pullRequest ) {

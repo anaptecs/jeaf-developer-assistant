@@ -40,6 +40,16 @@ final class JsonClient {
         .POST(BodyPublishers.ofString(body.toString())), authorization);
   }
 
+  JsonObject put( URI uri, String authorization, JsonObject body ) throws IOException, InterruptedException {
+    return send(uri, HttpRequest.newBuilder().header("Content-Type", "application/json")
+        .PUT(BodyPublishers.ofString(body.toString())), authorization);
+  }
+
+  JsonObject delete( URI uri, String authorization, JsonObject body ) throws IOException, InterruptedException {
+    return send(uri, HttpRequest.newBuilder().header("Content-Type", "application/json")
+        .method("DELETE", BodyPublishers.ofString(body.toString())), authorization);
+  }
+
   /**
    * @return Text or an empty string if there is no value.
    */
@@ -102,6 +112,9 @@ final class JsonClient {
     int status = response.statusCode();
     if (status == 401) {
       throw new IOException("Login stored in EGit was rejected (HTTP 401).");
+    }
+    if (status == 204) {
+      return new JsonObject();
     }
     if (status != 200) {
       String details = errorMessage(response.body());

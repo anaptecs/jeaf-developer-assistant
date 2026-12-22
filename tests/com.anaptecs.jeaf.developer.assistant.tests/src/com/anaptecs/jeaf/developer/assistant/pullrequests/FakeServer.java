@@ -17,7 +17,14 @@ import com.sun.net.httpserver.HttpServer;
  * Local HTTP server that simulates the APIs of GitHub and Bitbucket.
  */
 final class FakeServer implements AutoCloseable {
-  record Request(String resource, String authorization, String body) {
+  record Request(String method, String resource, String authorization, String body) {
+  }
+
+  /**
+   * @return Requests that changed something, without reading requests.
+   */
+  List<Request> requests( String method ) {
+    return requests.stream().filter(request -> method.equals(request.method())).toList();
   }
 
   record Response(int status, String body, String location) {
@@ -44,7 +51,7 @@ final class FakeServer implements AutoCloseable {
     server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
     server.setExecutor(executor);
     server.createContext("/", exchange -> {
-      Request request = new Request(exchange.getRequestURI().toString(),
+      Request request = new Request(exchange.getRequestMethod(), exchange.getRequestURI().toString(),
           exchange.getRequestHeaders().getFirst("Authorization"),
           new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
       requests.add(request);
@@ -53,7 +60,7 @@ final class FakeServer implements AutoCloseable {
       if (response.location() != null) {
         exchange.getResponseHeaders().set("Location", response.location());
       }
-      exchange.sendResponseHeaders(response.status(), body.length);
+      exchange.sendResponseHeaders(response.status(), response.status() == 204 ? -1 : body.length);
       exchange.getResponseBody().write(body);
       exchange.close();
     });

@@ -79,7 +79,10 @@ final class PullRequestPage {
   private PullRequestPage( ) {
   }
 
-  static String create( PullRequest pullRequest, PullRequestDetails details, Colors colors ) {
+  /**
+   * @param newCommits <code>true</code> if there are new commits since the pull request was opened.
+   */
+  static String create( PullRequest pullRequest, PullRequestDetails details, boolean newCommits, Colors colors ) {
     PullRequestPage page = new PullRequestPage();
     page.html.append("<!DOCTYPE html><html><head><meta charset=\"utf-8\">")
         .append("<meta http-equiv=\"Content-Security-Policy\" content=\"").append(CONTENT_SECURITY_POLICY)
@@ -87,6 +90,9 @@ final class PullRequestPage {
         .append(STYLE.formatted(colors.background(), colors.foreground(), colors.link()))
         .append("</style></head><body>");
     page.addHeader(pullRequest, details);
+    if (newCommits) {
+      page.html.append("<div class=\"problem\">").append(PullRequestServer.NEW_COMMITS).append("</div>");
+    }
     page.html.append("<div class=\"columns\"><div>");
     page.addDescription(details.description());
     page.addThreads(details.threads());
@@ -112,7 +118,8 @@ final class PullRequestPage {
   private void addStatus( PullRequestDetails details ) {
     addTitle("Merge", -1);
     MergeState state = details.mergeability().state();
-    html.append("<div>").append(symbol(state == MergeState.MERGEABLE, state != MergeState.UNKNOWN))
+    html.append("<div>").append(symbol(state == MergeState.MERGEABLE || state == MergeState.MERGED,
+        state != MergeState.UNKNOWN))
         .append(state.label).append("</div>");
     if (!details.mergeability().reasons().isEmpty()) {
       html.append("<ul>");

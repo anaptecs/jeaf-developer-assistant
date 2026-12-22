@@ -17,8 +17,10 @@ import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.core.runtime.SubMonitor;
 
+import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeRequest;
+
 /**
- * Loads pull requests from the servers.
+ * Loads pull requests from the servers and changes them there.
  */
 final class PullRequestLoader {
   private final Logins logins;
@@ -76,6 +78,20 @@ final class PullRequestLoader {
   PullRequestDetails loadDetails( PullRequest pullRequest ) throws IOException, InterruptedException {
     RemoteRepository repository = pullRequest.repository();
     return connect(repository.server(), repository.serverType()).loadDetails(pullRequest,
+        logins.get(repository.server()));
+  }
+
+  void review( PullRequest pullRequest, String headCommit, ReviewAction action, String comment )
+    throws IOException, InterruptedException {
+    RemoteRepository repository = pullRequest.repository();
+    connect(repository.server(), repository.serverType()).review(pullRequest, headCommit, action, comment,
+        logins.get(repository.server()));
+  }
+
+  void merge( PullRequest pullRequest, String headCommit, MergeRequest request )
+    throws IOException, InterruptedException {
+    RemoteRepository repository = pullRequest.repository();
+    connect(repository.server(), repository.serverType()).merge(pullRequest, headCommit, request,
         logins.get(repository.server()));
   }
 
