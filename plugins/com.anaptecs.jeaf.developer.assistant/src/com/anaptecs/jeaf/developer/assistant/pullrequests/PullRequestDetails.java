@@ -2,6 +2,7 @@ package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -80,8 +81,17 @@ record PullRequestDetails(Instant created, String description, String headCommit
    * Build or other check of the last commit.
    *
    * @param url Page with the result, may be empty.
+   * @param job Same value for all builds of the same job.
+   * @param finished <code>null</code> if it is unknown or the build is still running.
    */
-  record Check(String name, CheckState state, String url) {
+  record Check(String name, CheckState state, String url, String job, Instant finished) {
+    /**
+     * Running builds are first, because they will finish last. Skipped ones are last, because they have no result.
+     */
+    static final Comparator<Check> NEWEST_FIRST =
+        Comparator.comparing(( Check check ) -> check.state() == CheckState.SKIPPED)
+            .thenComparing(check -> check.state() != CheckState.RUNNING)
+            .thenComparing(Check::finished, Comparator.nullsLast(Comparator.reverseOrder()));
   }
 
   enum CheckState {

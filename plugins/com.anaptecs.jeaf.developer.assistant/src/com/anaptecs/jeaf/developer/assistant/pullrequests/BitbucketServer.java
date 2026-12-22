@@ -524,7 +524,8 @@ final class BitbucketServer implements PullRequestServer {
       case "INPROGRESS" -> CheckState.RUNNING;
       case "CANCELLED" -> CheckState.CANCELLED;
       default -> CheckState.UNKNOWN;
-    }, JsonClient.text(build, "url"));
+    }, JsonClient.text(build, "url"), JsonClient.text(build, "key"),
+        build.has("dateAdded") ? Instant.ofEpochMilli(build.get("dateAdded").getAsLong()) : null);
   }
 
   private static List<CommentThread> toThreads( List<JsonObject> activities, ServerLogin login ) {

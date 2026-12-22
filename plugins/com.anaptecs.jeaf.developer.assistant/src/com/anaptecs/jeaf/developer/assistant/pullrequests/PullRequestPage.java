@@ -5,8 +5,11 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Anchor;
@@ -125,13 +128,8 @@ final class PullRequestPage {
   }
 
   private void addStatus( PullRequestDetails details ) {
-    addTitle("Builds", details.checks().size());
-    html.append("<div class=\"wrapped\"><table class=\"list\">");
-    for (Check check : details.checks()) {
-      addRow(symbol(check.state() == CheckState.SUCCESSFUL, check.state() == CheckState.FAILED)
-          + link(check.url(), check.name()), check.state().label);
-    }
-    html.append("</table></div>");
+    addTitle("Builds", -1);
+    addChecks(details.checks());
 
     addTitle("Merge", -1);
     MergeState state = details.mergeability().state();
@@ -152,6 +150,43 @@ final class PullRequestPage {
       ReviewStatus status = reviewer.status();
       addRow(symbol(status == ReviewStatus.APPROVED, status == ReviewStatus.CHANGES_REQUESTED)
           + escape(reviewer.name()), status.label);
+    }
+    html.append("</table>");
+  }
+
+  /**
+   * Shows the newest build, the other ones are collapsed.
+   */
+  private void addChecks( List<Check> checks ) {
+    if (checks.isEmpty()) {
+      html.append("<div class=\"muted\">No builds</div>");
+      return;
+    }
+    Set<String> jobs = new HashSet<>();
+    List<Check> latest = new ArrayList<>();
+    List<Check> earlier = new ArrayList<>();
+    checks.stream().sorted(Check.NEWEST_FIRST)
+        .forEach(check -> (jobs.add(check.job()) ? latest : earlier).add(check));
+    html.append("<div class=\"wrapped builds\">");
+    addCheckTable(latest.subList(0, 1));
+    addCollapsed((latest.size() - 1) + " more", latest.subList(1, latest.size()));
+    addCollapsed("Earlier builds", earlier);
+    html.append("</div>");
+  }
+
+  private void addCollapsed( String title, List<Check> checks ) {
+    if (!checks.isEmpty()) {
+      html.append("<details><summary>").append(title).append("</summary>");
+      addCheckTable(checks);
+      html.append("</details>");
+    }
+  }
+
+  private void addCheckTable( List<Check> checks ) {
+    html.append("<table class=\"list\">");
+    for (Check check : checks) {
+      addRow(symbol(check.state() == CheckState.SUCCESSFUL, check.state() == CheckState.FAILED)
+          + link(check.url(), check.name()), check.state().label);
     }
     html.append("</table>");
   }

@@ -34,8 +34,8 @@ class PullRequestPageTest {
   void valuesAreEscaped( ) {
     String html = create(new PullRequestDetails(Instant.EPOCH, "<p>Text</p>", "abc",
         List.of(new Reviewer(TAG, ReviewStatus.APPROVED)), null, new Mergeability(MergeState.BLOCKED, List.of(TAG)), null,
-        List.of(new Check(TAG, CheckState.FAILED, "https://ci.example.org/?a=1&b=\"" + TAG),
-            new Check("script", CheckState.FAILED, "javascript:alert(1)")),
+        List.of(new Check(TAG, CheckState.FAILED, "https://ci.example.org/?a=1&b=\"" + TAG, TAG, Instant.EPOCH),
+            new Check("script", CheckState.FAILED, "javascript:alert(1)", "script", null)),
         List.of(new CommentThread(TAG, new Anchor(TAG, Side.NEW, 1, Side.NEW, 1, false), true,
             List.of(new Comment(TAG, TAG, true, false, Instant.EPOCH, "<p>Comment</p>", TAG)))),
         List.of(new Commit(TAG, TAG, TAG, Instant.EPOCH, "")), List.of(), false, List.of(TAG)));
@@ -86,6 +86,35 @@ class PullRequestPageTest {
     assertEquals(List.of("R1", "R2", "R3", "R4", "r5", "R6"),
         Pattern.compile("</span>(R\\d)</td>", Pattern.CASE_INSENSITIVE).matcher(html).results().map(result -> result.group(1))
             .toList());
+  }
+
+  @Test
+  void onlyNewestBuildIsVisible( ) {
+    assertEquals("Java25 | 3 more Java17 Java21 deploy | Earlier builds Java25/1", builds(
+        check("Java17", "17", CheckState.FAILED, 30), check("deploy", "deploy", CheckState.SKIPPED, 90),
+        check("Java25/1", "25", CheckState.FAILED, 10), check("Java25", "25", CheckState.SUCCESSFUL, 40),
+        check("Java21", "21", CheckState.SUCCESSFUL, 20)));
+    // Newest result is not known yet
+    assertEquals("B | Earlier builds A",
+        builds(check("A", "job", CheckState.SUCCESSFUL, 10), new Check("B", CheckState.RUNNING, "", "job", null)));
+    assertEquals("A", builds(check("A", "job", CheckState.SUCCESSFUL, 10)));
+    assertEquals("No builds", builds());
+  }
+
+  private static Check check( String name, String job, CheckState state, int finished ) {
+    return new Check(name, state, "", job, Instant.ofEpochSecond(finished));
+  }
+
+  /**
+   * @return Names of the builds, collapsed sections are separated by |.
+   */
+  private static String builds( Check... checks ) {
+    String html = create(new PullRequestDetails(Instant.EPOCH, "", "abc", List.of(), null,
+        new Mergeability(MergeState.MERGEABLE, List.of()), null, List.of(checks), List.of(), List.of(), List.of(), false,
+        List.of()));
+    return html.substring(html.indexOf("<h2>Builds</h2>") + "<h2>Builds</h2>".length(), html.indexOf("<h2>Merge"))
+        .replace("<details>", "|").replaceAll("<span class=\"[a-z]+\">.</span>|<td>[A-Z][a-z]+</td>", "")
+        .replaceAll("<[^>]*>", " ").replaceAll(" +", " ").strip();
   }
 
   @Test

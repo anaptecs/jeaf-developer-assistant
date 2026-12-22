@@ -113,8 +113,8 @@ final class GitHubServer implements PullRequestServer {
             commits(last: 100) { totalCount nodes { commit {
               abbreviatedOid messageHeadline authoredDate url author { name user { login } } } } }
             lastCommit: commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { totalCount nodes {
-              ... on CheckRun { name conclusion detailsUrl }
-              ... on StatusContext { context state targetUrl } } } } } } }
+              ... on CheckRun { name conclusion detailsUrl completedAt checkSuite { workflowRun { event workflow { name } } } }
+              ... on StatusContext { context state targetUrl createdAt } } } } } } }
           }
         }
       }
@@ -733,7 +733,12 @@ final class GitHubServer implements PullRequestServer {
         case "SUCCESS" -> CheckState.SUCCESSFUL;
         case "FAILURE", "ERROR" -> CheckState.FAILED;
         default -> CheckState.RUNNING;
-      }, JsonClient.text(check, "targetUrl"));
+      }, JsonClient.text(check, "targetUrl"), JsonClient.text(check, "context"), date(check, "createdAt"));
+    }
+    // Several workflows may have jobs with the same name
+    String job = JsonClient.text(check, "name");
+    if (check.get("checkSuite") instanceof JsonObject suite && suite.get("workflowRun") instanceof JsonObject run) {
+      job += "/" + JsonClient.text(run.getAsJsonObject("workflow"), "name") + "/" + JsonClient.text(run, "event");
     }
     return new Check(JsonClient.text(check, "name"), switch (JsonClient.text(check, "conclusion")) {
       case "SUCCESS" -> CheckState.SUCCESSFUL;
@@ -742,7 +747,12 @@ final class GitHubServer implements PullRequestServer {
       case "NEUTRAL", "SKIPPED" -> CheckState.SKIPPED;
       case "" -> CheckState.RUNNING;
       default -> CheckState.UNKNOWN;
-    }, JsonClient.text(check, "detailsUrl"));
+    }, JsonClient.text(check, "detailsUrl"), job, date(check, "completedAt"));
+  }
+
+  private static Instant date( JsonObject object, String name ) {
+    String date = JsonClient.text(object, name);
+    return date.isEmpty() ? null : Instant.parse(date);
   }
 
   private static List<CommentThread> toThreads( JsonObject details, Set<String> problems ) {

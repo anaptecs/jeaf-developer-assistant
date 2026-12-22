@@ -17,6 +17,7 @@ body { box-sizing: border-box; height: 100vh; margin: 0; padding: 1.23rem 0 0 1.
 #divider:hover, .resizing #divider { background-size: 3px 100%; }
 .resizing { user-select: none; -webkit-user-select: none; cursor: col-resize; }
 .merge, .status .list td:last-child { white-space: nowrap; }
+.builds summary { cursor: pointer; opacity: .7; }
 /* Long texts don't make the column wider */
 .wrapped { box-sizing: border-box; width: 0; min-width: 100%; }
 /* One column that scrolls as a whole */

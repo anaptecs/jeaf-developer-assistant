@@ -147,8 +147,9 @@ class BitbucketServerTest {
       assertEquals(List.of(new Reviewer("Anna", ReviewStatus.APPROVED), new Reviewer("Ben", ReviewStatus.CHANGES_REQUESTED),
           new Reviewer("Carl", ReviewStatus.PENDING)), details.reviewers());
       assertEquals(new Mergeability(MergeState.BLOCKED, List.of("You need 2 approvals.")), details.mergeability());
-      assertEquals(List.of(new Check("Build #1", CheckState.SUCCESSFUL, "https://ci.example.org/1"),
-          new Check("sonar", CheckState.RUNNING, "https://ci.example.org/2")), details.checks());
+      assertEquals(List.of(new Check("Build #1", CheckState.SUCCESSFUL, "https://ci.example.org/1", "1",
+          Instant.ofEpochMilli(1766000000000L)),
+          new Check("sonar", CheckState.RUNNING, "https://ci.example.org/2", "sonar", null)), details.checks());
       // Oldest first, reply is only part of the thread
       assertEquals(List.of(new CommentThread("1", null, false, List.of(comment(1, "Ben", "General"))),
           new CommentThread("2", new Anchor("src/A.java", Side.NEW, 12, Side.NEW, 12, false), true,
@@ -391,7 +392,8 @@ class BitbucketServerTest {
     }
     if (resource.equals("/rest/build-status/1.0/commits/abcdef")) {
       return page(null, """
-          { "state": "SUCCESSFUL", "key": "1", "name": "Build #1", "url": "https://ci.example.org/1" },
+          { "state": "SUCCESSFUL", "key": "1", "name": "Build #1", "url": "https://ci.example.org/1",
+            "dateAdded": 1766000000000 },
           { "state": "INPROGRESS", "key": "sonar", "url": "https://ci.example.org/2" }
           """);
     }

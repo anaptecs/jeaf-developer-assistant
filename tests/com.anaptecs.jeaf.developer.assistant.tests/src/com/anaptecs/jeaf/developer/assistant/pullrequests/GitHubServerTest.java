@@ -81,9 +81,11 @@ class GitHubServerTest {
           { "commit": { "abbreviatedOid": "bbb", "messageHeadline": "Second", "authoredDate": "2026-12-20T07:00:00Z",
             "url": "https://github.com/anaptecs/a/commit/bbb", "author": { "name": "Jane Doe", "user": null } } } ] },
         "lastCommit": { "nodes": [ { "commit": { "statusCheckRollup": { "contexts": { "totalCount": 3, "nodes": [
-          { "name": "build", "conclusion": "FAILURE", "detailsUrl": "https://ci.example.org/1" },
-          { "name": "lint", "conclusion": null, "detailsUrl": null },
-          { "context": "license", "state": "SUCCESS", "targetUrl": "https://ci.example.org/2" } ] } } } } ] }
+          { "name": "build", "conclusion": "FAILURE", "detailsUrl": "https://ci.example.org/1",
+            "completedAt": "2026-12-20T08:00:00Z", "checkSuite": { "workflowRun": { "event": "push", "workflow": { "name": "Maven" } } } },
+          { "name": "lint", "conclusion": null, "detailsUrl": null, "completedAt": null, "checkSuite": { "workflowRun": null } },
+          { "context": "license", "state": "SUCCESS", "targetUrl": "https://ci.example.org/2",
+            "createdAt": "2026-12-20T09:00:00Z" } ] } } } } ] }
       } } } }
       """;
 
@@ -254,8 +256,9 @@ class GitHubServerTest {
           new Reviewer("carl", ReviewStatus.COMMENTED), new Reviewer("Team", ReviewStatus.PENDING)), details.reviewers());
       assertEquals(new Mergeability(MergeState.BLOCKED, List.of("Required reviews or checks are missing.")),
           details.mergeability());
-      assertEquals(List.of(new Check("build", CheckState.FAILED, "https://ci.example.org/1"),
-          new Check("lint", CheckState.RUNNING, ""), new Check("license", CheckState.SUCCESSFUL, "https://ci.example.org/2")),
+      assertEquals(List.of(new Check("build", CheckState.FAILED, "https://ci.example.org/1", "build/Maven/push", Instant.parse("2026-12-20T08:00:00Z")),
+          new Check("lint", CheckState.RUNNING, "", "lint", null), new Check("license", CheckState.SUCCESSFUL,
+              "https://ci.example.org/2", "license", Instant.parse("2026-12-20T09:00:00Z"))),
           details.checks());
       // Sorted by date
       assertEquals(List.of("1", "2:resolved", "1"), details.threads().stream().map(thread -> thread.comments().size() + (thread.resolved() ? ":resolved" : "")).toList());
