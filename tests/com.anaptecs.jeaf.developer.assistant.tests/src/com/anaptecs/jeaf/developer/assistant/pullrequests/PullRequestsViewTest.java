@@ -2,6 +2,7 @@ package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
@@ -11,9 +12,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
-import org.eclipse.jface.action.ActionContributionItem;
-import org.eclipse.jface.action.IAction;
-import org.eclipse.jface.viewers.TableViewer;
+import org.eclipse.swt.custom.CTabFolder;
+import org.eclipse.swt.custom.CTabItem;
+import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Table;
 import org.eclipse.swt.widgets.TableItem;
@@ -23,6 +25,10 @@ import org.eclipse.ui.PlatformUI;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CheckState;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Builds;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Label;
 
 class PullRequestsViewTest {
   private PullRequestsView view;
@@ -37,7 +43,7 @@ class PullRequestsViewTest {
       view = (PullRequestsView) page.showView(PullRequestsView.ID);
       page.setPartState(page.findViewReference(PullRequestsView.ID), IWorkbenchPage.STATE_MAXIMIZED);
     });
-    waitForDescription("0 open pull requests in 0 repositories");
+    waitForDescription("0 repositories, loaded at ");
   }
 
   @AfterEach
@@ -46,22 +52,53 @@ class PullRequestsViewTest {
   }
 
   @Test
-  void pullRequestsAndFilters( ) throws Exception {
+  void tabs( ) throws Exception {
     ui(( ) -> {
+      assertEquals(List.of("To Review (0)", "Created by Me (0)", "All (0)"), tabTitles());
       view.show(new LoadResult(List.of(pullRequest(1, false, true, false), pullRequest(2, true, false, false),
           pullRequest(3, false, false, true)), List.of(), workspace()));
 
-      assertEquals(List.of("#1 Title 1", "#2 Title 2 (Draft)", "#3 Title 3"), titles());
-      assertTrue(view.getContentDescription().startsWith("3 open pull requests in 2 repositories, loaded at "));
+      assertEquals(List.of("To Review (1)", "Created by Me (1)", "All (3)"), tabTitles());
+      assertEquals(0, tabFolder().getSelectionIndex());
+      assertEquals(List.of("Title 3"), titles(0));
+      assertEquals(List.of("Title 1"), titles(1));
+      assertEquals(List.of("Title 1", "Title 2", "Title 3"), titles(2));
+      assertTrue(view.getContentDescription().startsWith("2 repositories, loaded at "));
       assertFalse(problemsText().getVisible());
 
-      toggle("Created by me");
-      assertEquals(List.of("#1 Title 1"), titles());
-      assertTrue(view.getContentDescription().startsWith("1 of 3 open pull requests"));
-      toggle("Waiting for my review");
-      assertEquals(List.of("#1 Title 1", "#3 Title 3"), titles());
-      toggle("Created by me");
-      assertEquals(List.of("#3 Title 3"), titles());
+      // Refresh keeps the tab
+      tabFolder().setSelection(2);
+      view.show(new LoadResult(List.of(), List.of(), workspace()));
+      assertEquals(2, tabFolder().getSelectionIndex());
+      assertEquals(List.of(), titles(2));
+    });
+  }
+
+  @Test
+  void toolTip( ) throws Exception {
+    ui(( ) -> {
+      PullRequestLabelProvider labelProvider = new PullRequestLabelProvider(table(0), null);
+      String[] lines = labelProvider.getToolTipText(pullRequest(1, false, false, false)).split("\n");
+      assertEquals("Title 1", lines[0]);
+      assertEquals("feature/x → main", lines[1]);
+      assertTrue(lines[2].startsWith("Updated "), lines[2]);
+      assertEquals(List.of("Approved by Anna, Carl", "Changes requested by Ben",
+          "Builds: 4, latest failed"), List.of(lines).subList(3, lines.length));
+    });
+  }
+
+  @Test
+  void builds( ) throws Exception {
+    assertEquals("✗ 3 builds", PullRequestLabelProvider.builds(pullRequest(new Builds(3, CheckState.FAILED))).text());
+    assertEquals("● 2 builds", PullRequestLabelProvider.builds(pullRequest(new Builds(2, CheckState.RUNNING))).text());
+    assertEquals("✓ 1 build", PullRequestLabelProvider.builds(pullRequest(new Builds(1, CheckState.SUCCESSFUL))).text());
+    assertEquals("No builds", PullRequestLabelProvider.builds(pullRequest(Builds.NONE)).text());
+    // Builds could not be loaded
+    assertNull(PullRequestLabelProvider.builds(pullRequest(null)));
+    ui(( ) -> {
+      PullRequestLabelProvider labelProvider = new PullRequestLabelProvider(table(0), null);
+      assertTrue(labelProvider.getToolTipText(pullRequest(Builds.NONE)).endsWith("\nNo builds"));
+      assertFalse(labelProvider.getToolTipText(pullRequest(null)).toLowerCase().contains("builds"));
     });
   }
 
@@ -75,7 +112,7 @@ class PullRequestsViewTest {
       assertTrue(problems.getVisible());
       assertTrue(problems.getSize().y > 0);
       assertEquals(2, problems.getText().lines().count());
-      assertEquals(1, titles().size());
+      assertEquals(1, titles(2).size());
 
       view.show(new LoadResult(List.of(), List.of(), workspace()));
       assertFalse(problems.getVisible());
@@ -88,34 +125,52 @@ class PullRequestsViewTest {
         new RemoteRepository(ServerType.GITHUB, server, "anaptecs", "b"), List.of()), Set.of());
   }
 
+  private static PullRequest pullRequest( Builds builds ) {
+    return pullRequest(1, false, false, false, builds);
+  }
+
   private static PullRequest pullRequest( int number, boolean draft, boolean createdByMe,
       boolean waitingForMyReview ) {
+    return pullRequest(number, draft, createdByMe, waitingForMyReview, new Builds(4, CheckState.FAILED));
+  }
+
+  private static PullRequest pullRequest( int number, boolean draft, boolean createdByMe, boolean waitingForMyReview,
+      Builds builds ) {
     RemoteRepository repository =
         new RemoteRepository(ServerType.GITHUB, URI.create("https://github.com"), "anaptecs", "jeaf-generator");
     return new PullRequest(repository, number, "Title " + number, "jane", "feature/x", "main",
         Instant.parse("2026-12-20T10:15:00Z"), draft, false, "https://github.com/anaptecs/jeaf-generator/pull/" + number,
-        createdByMe, waitingForMyReview);
+        createdByMe, waitingForMyReview, Instant.parse("2026-12-19T10:15:00Z"), "",
+        new PullRequestSummary(List.of(new Label("bug", "d73a4a")), List.of("Anna", "Carl"), List.of("Ben"),
+            builds, 2));
   }
 
-  private List<String> titles( ) {
-    return Stream.of(table().getItems()).map((TableItem item) -> item.getText(1)).toList();
+  private List<String> titles( int tab ) {
+    return Stream.of(table(tab).getItems()).map(TableItem::getText).toList();
   }
 
-  private void toggle( String text ) {
-    IAction action = Stream.of(view.getViewSite().getActionBars().getToolBarManager().getItems())
-        .filter(ActionContributionItem.class::isInstance).map(item -> ((ActionContributionItem) item).getAction())
-        .filter(candidate -> text.equals(candidate.getText())).findFirst().orElseThrow();
-    action.setChecked(!action.isChecked());
-    action.run();
+  private List<String> tabTitles( ) {
+    return Stream.of(tabFolder().getItems()).map(CTabItem::getText).toList();
   }
 
-  private Table table( ) {
-    return ((TableViewer) view.getSite().getSelectionProvider()).getTable();
+  private Table table( int tab ) {
+    return (Table) ((Composite) tabFolder().getItem(tab).getControl()).getChildren()[0];
+  }
+
+  private CTabFolder tabFolder( ) {
+    return controls(view.getSite().getShell()).filter(CTabFolder.class::isInstance).map(CTabFolder.class::cast)
+        .filter(folder -> folder.getItemCount() > 0 && folder.getItem(0).getText().startsWith("To Review"))
+        .findFirst().orElseThrow();
+  }
+
+  private static Stream<Control> controls( Composite parent ) {
+    return Stream.of(parent.getChildren()).flatMap(control -> Stream.concat(Stream.of(control),
+        control instanceof Composite composite ? controls(composite) : Stream.empty()));
   }
 
   private Text problemsText( ) {
-    return Stream.of(table().getParent().getParent().getChildren()).filter(Text.class::isInstance)
-        .map(Text.class::cast).findFirst().orElseThrow();
+    return Stream.of(tabFolder().getParent().getChildren()).filter(Text.class::isInstance).map(Text.class::cast)
+        .findFirst().orElseThrow();
   }
 
   private void waitForDescription( String expected ) throws Exception {

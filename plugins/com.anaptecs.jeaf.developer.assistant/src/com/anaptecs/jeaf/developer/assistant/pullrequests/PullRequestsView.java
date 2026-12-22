@@ -2,11 +2,9 @@ package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
 import java.io.IOException;
 import java.time.LocalTime;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.util.List;
-import java.util.function.Function;
 import java.util.stream.Stream;
 
 import org.eclipse.core.resources.IProject;
@@ -21,18 +19,11 @@ import org.eclipse.jface.action.IToolBarManager;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.layout.GridDataFactory;
 import org.eclipse.jface.layout.GridLayoutFactory;
-import org.eclipse.jface.layout.TableColumnLayout;
 import org.eclipse.jface.resource.ResourceLocator;
-import org.eclipse.jface.viewers.ArrayContentProvider;
-import org.eclipse.jface.viewers.ColumnLabelProvider;
-import org.eclipse.jface.viewers.ColumnWeightData;
 import org.eclipse.jface.viewers.LabelProvider;
-import org.eclipse.jface.viewers.TableViewer;
-import org.eclipse.jface.viewers.TableViewerColumn;
-import org.eclipse.jface.viewers.Viewer;
-import org.eclipse.jface.viewers.ViewerFilter;
 import org.eclipse.jface.window.Window;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Text;
@@ -55,9 +46,6 @@ public class PullRequestsView extends ViewPart {
    */
   private static final int MAX_PROBLEM_LINES = 4;
 
-  private static final DateTimeFormatter UPDATED =
-      DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault());
-
   private static final DateTimeFormatter LOADED = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT);
 
   private final Logins logins = new EGitLogins();
@@ -66,15 +54,13 @@ public class PullRequestsView extends ViewPart {
 
   private Text problems;
 
-  private TableViewer table;
+  private AuthorPictures pictures;
 
-  private IAction createdByMe;
+  private CTabFolder tabs;
 
-  private IAction waitingForMyReview;
+  private List<PullRequestList> lists;
 
   private LoadResult result;
-
-  private LocalTime loaded;
 
   private Job loadJob;
 
@@ -86,53 +72,24 @@ public class PullRequestsView extends ViewPart {
     GridDataFactory.fillDefaults().grab(true, false).exclude(true).applyTo(problems);
     problems.setVisible(false);
 
-    Composite tableParent = new Composite(parent, SWT.NONE);
-    GridDataFactory.fillDefaults().grab(true, true).applyTo(tableParent);
-    createTable(tableParent);
+    pictures = new AuthorPictures(parent.getDisplay(), loader, ( ) -> lists.forEach(PullRequestList::redraw));
+    tabs = new CTabFolder(parent, SWT.TOP | SWT.FLAT);
+    GridDataFactory.fillDefaults().grab(true, true).applyTo(tabs);
+    lists = List.of(
+        new PullRequestList(tabs, "To Review", PullRequest::waitingForMyReview,
+            "No pull requests are waiting for your review.", pictures),
+        new PullRequestList(tabs, "Created by Me", PullRequest::createdByMe, "You have no open pull requests.", pictures),
+        new PullRequestList(tabs, "All", pullRequest -> true, "There are no open pull requests.", pictures));
+    lists.forEach(list -> {
+      list.addOpenListener(this::openInEclipse);
+      list.setMenu(createContextMenu(list));
+    });
+    tabs.setSelection(0);
     createActions(getViewSite().getActionBars().getToolBarManager());
-    createContextMenu();
-    getSite().setSelectionProvider(table);
     refresh();
   }
 
-  private void createTable( Composite parent ) {
-    TableColumnLayout layout = new TableColumnLayout();
-    parent.setLayout(layout);
-    table = new TableViewer(parent, SWT.FULL_SELECTION | SWT.H_SCROLL | SWT.V_SCROLL);
-    table.getTable().setHeaderVisible(true);
-    table.getTable().setLinesVisible(true);
-    table.setContentProvider(ArrayContentProvider.getInstance());
-    addColumn(layout, "Repository", 20, pullRequest -> pullRequest.repository().fullName());
-    addColumn(layout, "Pull Request", 40, pullRequest -> "#" + pullRequest.number() + " " + pullRequest.title()
-        + (pullRequest.draft() ? " (Draft)" : ""));
-    addColumn(layout, "Author", 12, PullRequest::author);
-    addColumn(layout, "Branches", 20, pullRequest -> pullRequest.sourceBranch() + " → " + pullRequest.targetBranch());
-    addColumn(layout, "Updated", 10, pullRequest -> UPDATED.format(pullRequest.updated()));
-    table.addFilter(new ViewerFilter() {
-      @Override
-      public boolean select( Viewer viewer, Object parentElement, Object element ) {
-        return isShown((PullRequest) element);
-      }
-    });
-    table.addDoubleClickListener(event -> openInBrowser(selectedPullRequest()));
-  }
-
-  private void addColumn( TableColumnLayout layout, String title, int weight, Function<PullRequest, String> text ) {
-    TableViewerColumn column = new TableViewerColumn(table, SWT.NONE);
-    column.getColumn().setText(title);
-    column.getColumn().setMoveable(true);
-    layout.setColumnData(column.getColumn(), new ColumnWeightData(weight, true));
-    column.setLabelProvider(new ColumnLabelProvider() {
-      @Override
-      public String getText( Object element ) {
-        return text.apply((PullRequest) element);
-      }
-    });
-  }
-
   private void createActions( IToolBarManager toolBar ) {
-    createdByMe = createFilter("Created by me", "Show pull requests created by me");
-    waitingForMyReview = createFilter("Waiting for my review", "Show pull requests waiting for my review");
     IAction refresh = new Action("Refresh") {
       @Override
       public void run( ) {
@@ -142,23 +99,21 @@ public class PullRequestsView extends ViewPart {
     refresh.setToolTipText("Load pull requests again");
     refresh.setImageDescriptor(
         ResourceLocator.imageDescriptorFromBundle(PLUGIN_ID, "icons/refresh.png").orElseThrow());
-    toolBar.add(createdByMe);
-    toolBar.add(waitingForMyReview);
     toolBar.add(refresh);
   }
 
-  private void createContextMenu( ) {
+  private MenuManager createContextMenu( PullRequestList list ) {
     MenuManager menu = new MenuManager();
     menu.setRemoveAllWhenShown(true);
     menu.addMenuListener(manager -> {
-      PullRequest pullRequest = selectedPullRequest();
+      PullRequest pullRequest = list.selectedPullRequest();
       if (pullRequest != null) {
-        manager.add(createAction("Open in Browser", ( ) -> openInBrowser(pullRequest)));
         manager.add(createAction("Open in Eclipse", ( ) -> openInEclipse(pullRequest)));
+        manager.add(createAction("Open in Browser", ( ) -> openInBrowser(pullRequest)));
         manager.add(createAction("Check Out Branch", ( ) -> checkOut(pullRequest)));
       }
     });
-    table.getControl().setMenu(menu.createContextMenu(table.getControl()));
+    return menu;
   }
 
   private static IAction createAction( String text, Runnable task ) {
@@ -170,13 +125,14 @@ public class PullRequestsView extends ViewPart {
     };
   }
 
-  private PullRequest selectedPullRequest( ) {
-    return (PullRequest) table.getStructuredSelection().getFirstElement();
-  }
-
   private void openInEclipse( PullRequest pullRequest ) {
     // Work tree is not changed, so any clone can be used
-    new OpenPullRequestJob(pullRequest, clones(pullRequest).get(0), logins, loader).schedule();
+    new OpenPullRequestJob(pullRequest, clones(pullRequest).get(0), logins, loader, ( ) -> {
+      // Editor may be open longer than the view
+      if (!tabs.isDisposed()) {
+        refresh();
+      }
+    }).schedule();
   }
 
   private void checkOut( PullRequest pullRequest ) {
@@ -213,27 +169,6 @@ public class PullRequestsView extends ViewPart {
         .filter(project -> project.isOpen() && project.getLocation() != null).toList();
   }
 
-  private IAction createFilter( String text, String toolTip ) {
-    IAction filter = new Action(text, IAction.AS_CHECK_BOX) {
-      @Override
-      public void run( ) {
-        table.refresh();
-        updateDescription();
-      }
-    };
-    filter.setToolTipText(toolTip);
-    return filter;
-  }
-
-  /**
-   * If both filters are active then pull requests matching at least one of them are shown.
-   */
-  private boolean isShown( PullRequest pullRequest ) {
-    return !createdByMe.isChecked() && !waitingForMyReview.isChecked()
-        || createdByMe.isChecked() && pullRequest.createdByMe()
-        || waitingForMyReview.isChecked() && pullRequest.waitingForMyReview();
-  }
-
   private void refresh( ) {
     if (loadJob != null) {
       loadJob.cancel();
@@ -245,8 +180,7 @@ public class PullRequestsView extends ViewPart {
 
   void show( LoadResult newResult ) {
     result = newResult;
-    loaded = LocalTime.now();
-    table.setInput(result.pullRequests());
+    lists.forEach(list -> list.show(result.pullRequests()));
 
     problems.setText(String.join(problems.getLineDelimiter(), result.problems()));
     boolean visible = !result.problems().isEmpty();
@@ -258,16 +192,8 @@ public class PullRequestsView extends ViewPart {
     layoutData.heightHint = Math.min(height, maxHeight);
     problems.getVerticalBar().setVisible(height > maxHeight);
     problems.getParent().layout();
-    updateDescription();
-  }
-
-  private void updateDescription( ) {
-    if (result != null) {
-      int all = result.pullRequests().size();
-      int shown = table.getTable().getItemCount();
-      setContentDescription((shown == all ? "" : shown + " of ") + all + " open pull requests in "
-          + result.workspace().repositories().size() + " repositories, loaded at " + LOADED.format(loaded));
-    }
+    setContentDescription(result.workspace().repositories().size() + " repositories, loaded at "
+        + LOADED.format(LocalTime.now()));
   }
 
   private void openInBrowser( PullRequest pullRequest ) {
@@ -276,13 +202,16 @@ public class PullRequestsView extends ViewPart {
 
   @Override
   public void setFocus( ) {
-    table.getControl().setFocus();
+    lists.get(tabs.getSelectionIndex()).setFocus();
   }
 
   @Override
   public void dispose( ) {
     if (loadJob != null) {
       loadJob.cancel();
+    }
+    if (pictures != null) {
+      pictures.dispose();
     }
     super.dispose();
   }
@@ -308,7 +237,7 @@ public class PullRequestsView extends ViewPart {
       LoadResult newResult = loadResult;
       PlatformUI.getWorkbench().getDisplay().asyncExec(( ) -> {
         // A newer job may be running or the view may be closed
-        if (loadJob == this && !table.getControl().isDisposed()) {
+        if (loadJob == this && !tabs.isDisposed()) {
           show(newResult);
         }
       });

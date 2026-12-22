@@ -7,9 +7,11 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
+import java.net.http.HttpResponse.BodyHandler;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
+import java.util.Optional;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -35,9 +37,48 @@ final class JsonClient {
     return send(uri, HttpRequest.newBuilder().GET(), authorization);
   }
 
-  JsonObject post( URI uri, String authorization, JsonObject body ) throws IOException, InterruptedException {
+  JsonObject post( URI uri, String authorization, JsonElement body ) throws IOException, InterruptedException {
     return send(uri, HttpRequest.newBuilder().header("Content-Type", "application/json")
         .POST(BodyPublishers.ofString(body.toString())), authorization);
+  }
+
+  JsonObject put( URI uri, String authorization, JsonObject body ) throws IOException, InterruptedException {
+    return send(uri, HttpRequest.newBuilder().header("Content-Type", "application/json")
+        .PUT(BodyPublishers.ofString(body.toString())), authorization);
+  }
+
+  JsonObject delete( URI uri, String authorization ) throws IOException, InterruptedException {
+    return send(uri, HttpRequest.newBuilder().DELETE(), authorization);
+  }
+
+  JsonObject delete( URI uri, String authorization, JsonObject body ) throws IOException, InterruptedException {
+    return send(uri, HttpRequest.newBuilder().header("Content-Type", "application/json")
+        .method("DELETE", BodyPublishers.ofString(body.toString())), authorization);
+  }
+
+  /**
+   * Loads a picture without login. Bitbucket rejects access tokens outside of its REST API.
+   */
+  byte[] getPicture( URI uri ) throws IOException, InterruptedException {
+    URI currentURI = uri;
+    for (int i = 0; i <= MAX_REDIRECTS; i++) {
+      HttpResponse<byte[]> response = send(
+          HttpRequest.newBuilder(currentURI).GET().timeout(REQUEST_TIMEOUT).build(), BodyHandlers.ofByteArray());
+      if (response.statusCode() == 200) {
+        return response.body();
+      }
+      Optional<String> location = response.headers().firstValue("Location");
+      if (response.statusCode() / 100 != 3 || location.isEmpty()) {
+        throw new IOException("Server answered with HTTP " + response.statusCode() + ".");
+      }
+      currentURI = currentURI.resolve(location.get());
+    }
+    throw new IOException("Too many redirects.");
+  }
+
+  private static boolean isSameServer( URI uri, URI server ) {
+    return server.getScheme().equalsIgnoreCase(uri.getScheme()) && server.getHost().equalsIgnoreCase(uri.getHost())
+        && server.getPort() == uri.getPort();
   }
 
   /**
@@ -51,10 +92,10 @@ final class JsonClient {
     throws IOException, InterruptedException {
     request.header("Authorization", authorization).header("Accept", "application/json").timeout(REQUEST_TIMEOUT);
     URI currentURI = uri;
-    HttpResponse<String> response = send(request.uri(currentURI).build());
+    HttpResponse<String> response = send(request.uri(currentURI).build(), BodyHandlers.ofString());
     for (int i = 0; i < MAX_REDIRECTS && isRedirect(response); i++) {
       currentURI = redirectTarget(currentURI, response);
-      response = send(request.uri(currentURI).build());
+      response = send(request.uri(currentURI).build(), BodyHandlers.ofString());
     }
     return parse(response);
   }
@@ -79,16 +120,16 @@ final class JsonClient {
     catch (IllegalArgumentException e) {
       throw new IOException("Server redirects to an invalid address.", e);
     }
-    if (!uri.getScheme().equalsIgnoreCase(target.getScheme()) || !uri.getHost().equalsIgnoreCase(target.getHost())
-        || uri.getPort() != target.getPort()) {
+    if (!isSameServer(target, uri)) {
       throw new IOException("Server redirects to another server: " + target);
     }
     return target;
   }
 
-  private HttpResponse<String> send( HttpRequest request ) throws IOException, InterruptedException {
+  private <T> HttpResponse<T> send( HttpRequest request, BodyHandler<T> handler )
+    throws IOException, InterruptedException {
     try {
-      return client.send(request, BodyHandlers.ofString());
+      return client.send(request, handler);
     }
     catch (HttpTimeoutException e) {
       throw new IOException("Server does not respond.", e);
@@ -102,6 +143,9 @@ final class JsonClient {
     int status = response.statusCode();
     if (status == 401) {
       throw new IOException("Login stored in EGit was rejected (HTTP 401).");
+    }
+    if (status == 204) {
+      return new JsonObject();
     }
     if (status != 200) {
       String details = errorMessage(response.body());

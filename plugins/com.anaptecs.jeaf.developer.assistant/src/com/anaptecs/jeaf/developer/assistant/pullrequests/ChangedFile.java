@@ -2,81 +2,83 @@ package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 
-import org.eclipse.compare.IEncodedStreamContentAccessor;
-import org.eclipse.compare.ITypedElement;
-import org.eclipse.core.runtime.CoreException;
-import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.core.runtime.QualifiedName;
-import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.content.IContentDescription;
+import org.eclipse.jgit.diff.DiffEntry;
+import org.eclipse.jgit.diff.DiffEntry.ChangeType;
+import org.eclipse.jgit.diff.RawText;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Repository;
-import org.eclipse.swt.graphics.Image;
 
 /**
- * Version of a file in a Git repository. The content is read when it is shown.
+ * File that is changed by a pull request. The contents are read when they are shown.
  */
-final class ChangedFile implements ITypedElement, IEncodedStreamContentAccessor {
-  private final LocalRepository local;
-
-  private final String name;
-
-  private final FileMode mode;
-
-  private final ObjectId id;
-
-  ChangedFile( LocalRepository local, String path, FileMode mode, ObjectId id ) {
-    this.local = local;
-    this.name = path.substring(path.lastIndexOf('/') + 1);
-    this.mode = mode;
-    this.id = id;
+record ChangedFile(LocalRepository local, DiffEntry entry) {
+  /**
+   * @return Current path, for deleted files the last one.
+   */
+  String path( ) {
+    return entry.getChangeType() == ChangeType.DELETE ? entry.getOldPath() : entry.getNewPath();
   }
 
-  @Override
-  public String getName( ) {
-    return name;
+  /**
+   * @return Path before the pull request, for added files the same as the current one.
+   */
+  String previousPath( ) {
+    return entry.getChangeType() == ChangeType.ADD ? entry.getNewPath() : entry.getOldPath();
   }
 
-  @Override
-  public String getType( ) {
-    int extension = name.lastIndexOf('.');
-    return extension >= 0 ? name.substring(extension + 1) : ITypedElement.TEXT_TYPE;
+  String name( ) {
+    return path().substring(path().lastIndexOf('/') + 1);
   }
 
-  @Override
-  public Image getImage( ) {
-    return FileIcons.get(name);
+  /**
+   * @return Folder or an empty string.
+   */
+  String folder( ) {
+    int end = path().lastIndexOf('/');
+    return end >= 0 ? path().substring(0, end) : "";
   }
 
-  @Override
-  public InputStream getContents( ) throws CoreException {
-    // Submodules only have a commit but no content
-    if (FileMode.GITLINK.equals(mode)) {
-      return new ByteArrayInputStream(("Submodule commit " + id.name()).getBytes(StandardCharsets.UTF_8));
-    }
+  /**
+   * @return Kind of change, empty if only the content was changed.
+   */
+  String kind( ) {
+    return switch (entry.getChangeType()) {
+      case ADD -> "added";
+      case DELETE -> "deleted";
+      case RENAME -> "moved";
+      case COPY -> "copied";
+      case MODIFY -> "";
+    };
+  }
+
+  UnifiedDiff createDiff( ) throws IOException {
     try (Repository repository = local.open()) {
-      return new ByteArrayInputStream(repository.open(id).getBytes());
-    }
-    catch (IOException e) {
-      throw new CoreException(new Status(IStatus.ERROR, PullRequestsView.PLUGIN_ID, "Unable to read " + name, e));
+      byte[] oldContent = read(repository, entry.getOldMode(), entry.getOldId().toObjectId());
+      byte[] newContent = read(repository, entry.getNewMode(), entry.getNewId().toObjectId());
+      return RawText.isBinary(oldContent) || RawText.isBinary(newContent) ? UnifiedDiff.BINARY
+          : UnifiedDiff.create(decode(oldContent), decode(newContent));
     }
   }
 
-  @Override
-  public String getCharset( ) throws CoreException {
-    try (InputStream contents = getContents()) {
-      IContentDescription description = Platform.getContentTypeManager().getDescriptionFor(contents, name,
-          new QualifiedName[] { IContentDescription.CHARSET });
-      return description != null && description.getCharset() != null ? description.getCharset()
-          : StandardCharsets.UTF_8.name();
-    }
-    catch (IOException e) {
-      throw new CoreException(new Status(IStatus.ERROR, PullRequestsView.PLUGIN_ID, "Unable to read " + name, e));
-    }
+  private static byte[] read( Repository repository, FileMode mode, ObjectId id ) throws IOException {
+    return FileMode.MISSING.equals(mode) ? new byte[0]
+        // Submodules only have a commit but no content
+        : FileMode.GITLINK.equals(mode) ? ("Submodule commit " + id.name() + "\n").getBytes(StandardCharsets.UTF_8)
+            : repository.open(id).getBytes();
+  }
+
+  private String decode( byte[] content ) throws IOException {
+    IContentDescription description = Platform.getContentTypeManager()
+        .getDescriptionFor(new ByteArrayInputStream(content), name(), new QualifiedName[] { IContentDescription.CHARSET });
+    String charset = description == null ? null : description.getCharset();
+    return new String(content,
+        charset != null && Charset.isSupported(charset) ? Charset.forName(charset) : StandardCharsets.UTF_8);
   }
 }

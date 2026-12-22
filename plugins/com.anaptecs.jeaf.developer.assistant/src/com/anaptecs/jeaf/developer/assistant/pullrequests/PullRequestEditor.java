@@ -1,0 +1,124 @@
+package com.anaptecs.jeaf.developer.assistant.pullrequests;
+
+import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.jface.action.Action;
+import org.eclipse.jface.action.IAction;
+import org.eclipse.swt.SWT;
+import org.eclipse.swt.custom.CTabFolder;
+import org.eclipse.swt.custom.CTabItem;
+import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Control;
+import org.eclipse.ui.IEditorInput;
+import org.eclipse.ui.IEditorSite;
+import org.eclipse.ui.part.EditorPart;
+
+/**
+ * Details and changes of a pull request.
+ */
+public final class PullRequestEditor extends EditorPart {
+  static final String ID = "com.anaptecs.jeaf.developer.assistant.pullrequests.editor";
+
+  private PullRequestSession session;
+
+  private CTabFolder tabs;
+
+  private PullRequestChanges changes;
+
+  private final IAction nextDifference = createNavigation("Next Difference", 1);
+
+  private final IAction previousDifference = createNavigation("Previous Difference", -1);
+
+  @Override
+  public void init( IEditorSite site, IEditorInput input ) {
+    setSite(site);
+    setInput(input);
+    setPartName(input.getName());
+    session = ((PullRequestEditorInput) input).session();
+  }
+
+  @Override
+  public void createPartControl( Composite parent ) {
+    tabs = new CTabFolder(parent, SWT.BOTTOM | SWT.FLAT);
+    addTab("Overview", new PullRequestOverview(tabs, session, this::showThread));
+    changes = new PullRequestChanges(tabs, session, ((PullRequestEditorInput) getEditorInput()).files());
+    addTab("Changes", changes);
+    tabs.setSelection(0);
+  }
+
+  /**
+   * @param step 1 for the next and -1 for the previous difference.
+   */
+  private IAction createNavigation( String text, int step ) {
+    return new Action(text) {
+      @Override
+      public void run( ) {
+        if (tabs.getSelection().getControl() == changes) {
+          changes.showDifference(step);
+        }
+        else {
+          showChanges();
+        }
+      }
+    };
+  }
+
+  private void showChanges( ) {
+    tabs.setSelection(1);
+    setFocus();
+  }
+
+  private void showThread( String id ) {
+    // Editor may be closed in the meantime
+    if (!tabs.isDisposed()) {
+      showChanges();
+      changes.showThread(id);
+    }
+  }
+
+  IAction getNextDifference( ) {
+    return nextDifference;
+  }
+
+  IAction getPreviousDifference( ) {
+    return previousDifference;
+  }
+
+  private void addTab( String title, Control control ) {
+    CTabItem tab = new CTabItem(tabs, SWT.NONE);
+    tab.setText(title);
+    tab.setControl(control);
+  }
+
+  @Override
+  public void setFocus( ) {
+    tabs.getSelection().getControl().setFocus();
+  }
+
+  @Override
+  public void dispose( ) {
+    if (session != null) {
+      session.dispose();
+    }
+    super.dispose();
+  }
+
+  @Override
+  public boolean isDirty( ) {
+    return false;
+  }
+
+  @Override
+  public boolean isSaveAsAllowed( ) {
+    return false;
+  }
+
+  @Override
+  public void doSave( IProgressMonitor monitor ) {
+    // Nothing to save
+  }
+
+  @Override
+  public void doSaveAs( ) {
+    // Nothing to save
+  }
+}

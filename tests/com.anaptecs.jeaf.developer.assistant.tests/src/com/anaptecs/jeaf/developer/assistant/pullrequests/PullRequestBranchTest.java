@@ -6,22 +6,16 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
-import java.util.stream.Stream;
+import java.util.stream.Collectors;
 
-import org.eclipse.compare.CompareConfiguration;
-import org.eclipse.compare.structuremergeviewer.DiffNode;
-import org.eclipse.compare.structuremergeviewer.DiffTreeViewer;
-import org.eclipse.compare.structuremergeviewer.Differencer;
-import org.eclipse.compare.structuremergeviewer.IDiffElement;
-import org.eclipse.jface.viewers.ILabelProvider;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.errors.CheckoutConflictException;
 import org.eclipse.jgit.api.errors.GitAPIException;
@@ -30,9 +24,6 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.transport.URIish;
-import org.eclipse.swt.graphics.Image;
-import org.eclipse.swt.widgets.Shell;
-import org.eclipse.ui.PlatformUI;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -196,25 +187,19 @@ class PullRequestBranchTest {
 
     PullRequestBranch branch = new PullRequestBranch(pullRequest(false), local);
     branch.fetch(NO_LOGINS);
-    DiffNode root = PullRequestInput.createTree(local, branch.changes());
+    List<ChangedFile> files = branch.changes();
 
-    assertEquals(List.of("src/a", "src/b", "Added.txt"), names(root));
-    DiffNode added = child(root, "Added.txt");
-    assertEquals(Differencer.ADDITION, shownKind(added));
-    assertEquals("added", content(added.getRight()));
-    DiffNode folderA = child(root, "src/a");
-    assertEquals(List.of("Changed.java", "Deleted.java"), names(folderA));
-    DiffNode changed = child(folderA, "Changed.java");
-    assertEquals(Differencer.CHANGE, shownKind(changed));
-    assertEquals("old", content(changed.getLeft()));
-    assertEquals("new", content(changed.getRight()));
-    assertEquals("java", changed.getType());
-    DiffNode deleted = child(folderA, "Deleted.java");
-    assertEquals(Differencer.DELETION, shownKind(deleted));
-    assertEquals("deleted", content(deleted.getLeft()));
-    DiffNode moved = (DiffNode) child(root, "src/b").getChildren()[0];
-    assertEquals("Before.java", moved.getLeft().getName());
-    assertEquals("After.java", moved.getRight().getName());
+    assertEquals(List.of("added Added.txt", " src/a/Changed.java", "deleted src/a/Deleted.java", "moved src/b/After.java"),
+        files.stream().map(file -> file.kind() + " " + file.path()).toList());
+    assertEquals(List.of("Added.txt", "src/a/Changed.java", "src/a/Deleted.java", "src/b/Before.java"),
+        files.stream().map(ChangedFile::previousPath).toList());
+    assertEquals(List.of("", "src/a"), files.subList(0, 2).stream().map(ChangedFile::folder).toList());
+    assertEquals("Changed.java", files.get(1).name());
+    assertEquals(List.of("ADDED added"), rows(files.get(0)));
+    assertEquals(List.of("REMOVED old", "ADDED new"), rows(files.get(1)));
+    assertEquals(List.of("REMOVED deleted"), rows(files.get(2)));
+    assertEquals("The content is unchanged.", files.get(3).createDiff().message());
+    assertEquals(server.getRepository().resolve(BRANCH).name(), branch.headCommit());
 
     // Work tree was not changed
     assertEquals("main", clone.getRepository().getBranch());
@@ -236,7 +221,8 @@ class PullRequestBranchTest {
   static PullRequest pullRequest( boolean fromFork ) {
     return new PullRequest(
         new RemoteRepository(ServerType.GITHUB, URI.create("https://github.com"), "anaptecs", "a"), 7, "Title", "jane",
-        BRANCH, "main", Instant.EPOCH, false, fromFork, "https://github.com/anaptecs/a/pull/7", false, false);
+        BRANCH, "main", Instant.EPOCH, false, fromFork, "https://github.com/anaptecs/a/pull/7", false, false,
+        Instant.EPOCH, "", PullRequestSummary.EMPTY);
   }
 
   private static ObjectId head( Git git ) throws Exception {
@@ -263,36 +249,23 @@ class PullRequestBranchTest {
     return Files.readString(file(git, path));
   }
 
-  private static List<String> names( DiffNode node ) {
-    return Stream.of(node.getChildren()).map(IDiffElement::getName).toList();
+  private static List<String> rows( ChangedFile file ) throws IOException {
+    return file.createDiff().rows().stream().map(row -> row.type() + " " + row.text()).toList();
   }
 
-  private static DiffNode child( DiffNode node, String name ) {
-    return (DiffNode) Stream.of(node.getChildren()).filter(child -> name.equals(child.getName())).findFirst()
-        .orElseThrow();
-  }
-
-  /**
-   * @return Kind of change that matches the icon in the compare editor.
-   */
-  private static int shownKind( DiffNode node ) throws Exception {
-    return PlatformUI.getWorkbench().getDisplay().syncCall(( ) -> {
-      Shell shell = new Shell();
-      try {
-        CompareConfiguration configuration = new CompareConfiguration();
-        Image icon = ((ILabelProvider) new DiffTreeViewer(shell, configuration).getLabelProvider()).getImage(node);
-        return Stream.of(Differencer.ADDITION, Differencer.DELETION, Differencer.CHANGE)
-            .filter(kind -> icon == configuration.getImage(node.getImage(), kind)).findFirst().orElseThrow();
-      }
-      finally {
-        shell.dispose();
-      }
-    });
-  }
-
-  private static String content( Object file ) throws Exception {
-    try (InputStream contents = ((ChangedFile) file).getContents()) {
-      return new String(contents.readAllBytes(), StandardCharsets.UTF_8);
-    }
+  @Test
+  void contents( ) throws Exception {
+    Files.write(file(server, "Binary.bin"), new byte[] { 1, 0, 2 });
+    // Encoding of properties files is ISO 8859-1
+    Files.write(file(server, "Text.properties"), "a=\u00fc\n".getBytes(StandardCharsets.ISO_8859_1));
+    server.add().addFilepattern(".").call();
+    commit(server, "Text.java", "// \u00fc\n");
+    PullRequestBranch branch = new PullRequestBranch(pullRequest(false), local);
+    branch.fetch(NO_LOGINS);
+    Map<String, ChangedFile> files =
+        branch.changes().stream().collect(Collectors.toMap(ChangedFile::path, file -> file));
+    assertEquals(UnifiedDiff.BINARY, files.get("Binary.bin").createDiff());
+    assertEquals(List.of("ADDED a=\u00fc"), rows(files.get("Text.properties")));
+    assertEquals(List.of("ADDED // \u00fc"), rows(files.get("Text.java")));
   }
 }

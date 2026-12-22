@@ -13,7 +13,6 @@ import org.eclipse.jgit.api.MergeCommand.FastForwardMode;
 import org.eclipse.jgit.api.MergeResult;
 import org.eclipse.jgit.api.errors.CheckoutConflictException;
 import org.eclipse.jgit.api.errors.GitAPIException;
-import org.eclipse.jgit.diff.DiffEntry;
 import org.eclipse.jgit.diff.DiffFormatter;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
@@ -161,7 +160,16 @@ final class PullRequestBranch {
   /**
    * @return Differences between the fetched branch and the commit where it was created from the target branch.
    */
-  List<DiffEntry> changes( ) throws IOException {
+  /**
+   * @return Last fetched commit of the source branch.
+   */
+  String headCommit( ) throws IOException {
+    try (Repository repository = local.open()) {
+      return repository.resolve(trackingRef(localBranch)).name();
+    }
+  }
+
+  List<ChangedFile> changes( ) throws IOException {
     try (Repository repository = local.open(); RevWalk walk = new RevWalk(repository);
         DiffFormatter formatter = new DiffFormatter(DisabledOutputStream.INSTANCE)) {
       RevCommit source = walk.parseCommit(repository.resolve(trackingRef(localBranch)));
@@ -175,7 +183,7 @@ final class PullRequestBranch {
       }
       formatter.setRepository(repository);
       formatter.setDetectRenames(true);
-      return formatter.scan(base, source);
+      return formatter.scan(base, source).stream().map(entry -> new ChangedFile(local, entry)).toList();
     }
   }
 
