@@ -1,6 +1,7 @@
 package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -9,6 +10,7 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 
@@ -18,6 +20,7 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.BranchDel
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeMethod;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeRequest;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MessageType;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Anchor;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Check;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CheckState;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Comment;
@@ -27,6 +30,7 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mer
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mergeability;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Reviewer;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Side;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Checks;
 
 class BitbucketServerTest {
@@ -143,9 +147,11 @@ class BitbucketServerTest {
       assertEquals(List.of(new Check("Build #1", CheckState.SUCCESSFUL, "https://ci.example.org/1"),
           new Check("sonar", CheckState.RUNNING, "https://ci.example.org/2")), details.checks());
       // Oldest first, reply is only part of the thread
-      assertEquals(List.of(new CommentThread("", false, List.of(comment("Ben", "General"))),
-          new CommentThread("src/A.java:12", true,
-              List.of(comment("Anna", "Why?"), comment("Jane", "Because"), comment("Anna", "OK")))), details.threads());
+      assertEquals(List.of(new CommentThread("1", null, false, List.of(comment(1, "Ben", "General"))),
+          new CommentThread("2", new Anchor("src/A.java", Side.NEW, 12, Side.NEW, 12, false), true,
+              List.of(comment(2, "Anna", "Why?"), comment(3, "Jane", "Because"), comment(4, "Anna", "OK")))),
+          details.threads());
+      assertFalse(details.reviewStarted());
       assertEquals(List.of(new Commit("abc", "Subject", "Jane Doe", Instant.ofEpochMilli(1766000000000L),
           "https://git.example.org/pr/1/commits/abcdef")), details.commits());
       assertEquals(List.of(), details.problems());
@@ -171,11 +177,11 @@ class BitbucketServerTest {
   void reviews( ) throws Exception {
     try (FakeServer server = new FakeServer(BitbucketServerTest::answerDetails)) {
       BitbucketServer bitbucket = new BitbucketServer(new JsonClient(), server.uri());
-      bitbucket.review(pullRequest(server), "abcdef", ReviewAction.APPROVE, "", LOGIN);
-      bitbucket.review(pullRequest(server), "abcdef", ReviewAction.REQUEST_CHANGES, "", LOGIN);
-      bitbucket.review(pullRequest(server), "abcdef", ReviewAction.WITHDRAW, "", LOGIN);
+      bitbucket.review(pullRequest(server), "abcdef", ReviewAction.APPROVE, "", false, LOGIN);
+      bitbucket.review(pullRequest(server), "abcdef", ReviewAction.REQUEST_CHANGES, "", false, LOGIN);
+      bitbucket.review(pullRequest(server), "abcdef", ReviewAction.WITHDRAW, "", false, LOGIN);
       assertEquals(PullRequestServer.NEW_COMMITS, assertThrows(IOException.class,
-          ( ) -> bitbucket.review(pullRequest(server), "older", ReviewAction.APPROVE, "", LOGIN)).getMessage());
+          ( ) -> bitbucket.review(pullRequest(server), "older", ReviewAction.APPROVE, "", false, LOGIN)).getMessage());
 
       assertEquals(List.of("{\"status\":\"APPROVED\",\"lastReviewedCommit\":\"abcdef\"}",
           "{\"status\":\"NEEDS_WORK\",\"lastReviewedCommit\":\"abcdef\"}", "{\"status\":\"UNAPPROVED\"}"),
@@ -184,6 +190,85 @@ class BitbucketServerTest {
       assertTrue(server.requests("PUT").stream()
           .allMatch(request -> request.resource().equals(PULL_REQUEST + "/participants/user_slug")));
     }
+  }
+
+  @Test
+  void collectedComments( ) throws Exception {
+    String draft = "\"state\": \"PENDING\", \"createdDate\": 1766000000000,"
+        + " \"author\": { \"name\": \"user\", \"displayName\": \"Ben\" } }";
+    try (FakeServer server = new FakeServer(request -> request.resource().startsWith(PULL_REQUEST + "/review?&")
+        ? page(null, "{ \"id\": 7, \"text\": \"Reply\", \"parent\": { \"id\": 3 }, " + draft
+            + ", { \"id\": 8, \"text\": \"New\", \"anchor\": { \"path\": { \"components\": [ \"src\", \"B.java\" ] },"
+            + " \"line\": 5, \"fileType\": \"TO\", \"multilineMarker\": { \"startLine\": 3, \"startLineType\": \"REMOVED\" } }, "
+            + draft)
+        : answerDetails(request))) {
+      PullRequestDetails details = loadDetails(server);
+      assertEquals(List.of("1", "2,3,4,7", "8"), details.threads().stream()
+          .map(thread -> thread.comments().stream().map(Comment::id).collect(Collectors.joining(","))).toList());
+      assertEquals(new Comment("7", "Ben", true, true, Instant.ofEpochMilli(1766000000000L), "<p>Reply</p>\n", "Reply"),
+          details.threads().get(1).comments().get(3));
+      assertEquals(new Anchor("src/B.java", Side.OLD, 3, Side.NEW, 5, false), details.threads().get(2).anchor());
+      assertTrue(details.reviewStarted());
+      assertEquals(2, details.drafts());
+
+      BitbucketServer bitbucket = new BitbucketServer(new JsonClient(), server.uri());
+      bitbucket.review(pullRequest(server), "abcdef", ReviewAction.APPROVE, "", true, LOGIN);
+      bitbucket.review(pullRequest(server), "older", ReviewAction.COMMENT, "", true, LOGIN);
+      assertEquals(List.of("/review?version=3 {}",
+          "/participants/user_slug {\"status\":\"APPROVED\",\"lastReviewedCommit\":\"abcdef\"}", "/review?version=3 {}"),
+          changes(server, "PUT"));
+    }
+  }
+
+  @Test
+  void newComments( ) throws Exception {
+    try (FakeServer server = new FakeServer(BitbucketServerTest::answerDetails)) {
+      BitbucketServer bitbucket = new BitbucketServer(new JsonClient(), server.uri());
+      PullRequest pullRequest = pullRequest(server);
+      bitbucket.addComment(pullRequest, "abcdef", new NewComment(
+          new Anchor("src/a b/A.java", Side.NEW, 5, Side.NEW, 5, false), "src/a b/A.java", "Text", false), LOGIN);
+      bitbucket.addComment(pullRequest, "abcdef", new NewComment(
+          new Anchor("src/a b/A.java", Side.OLD, 4, Side.NEW, 6, false), "src/Old.java", "Text", true), LOGIN);
+      assertEquals(PullRequestServer.NEW_COMMITS, assertThrows(IOException.class, ( ) -> bitbucket.addComment(pullRequest,
+          "older", new NewComment(new Anchor("A", Side.NEW, 5, Side.NEW, 5, false), "A", "Text", false), LOGIN))
+              .getMessage());
+      bitbucket.reply(pullRequest, "2", "Text", false, LOGIN);
+      bitbucket.reply(pullRequest, "2", "Text", true, LOGIN);
+
+      String anchor = "\"anchor\":{\"diffType\":\"EFFECTIVE\",\"path\":\"src/a b/A.java\",";
+      assertEquals(List.of(
+          "/comments {\"text\":\"Text\"," + anchor + "\"line\":5,\"lineType\":\"ADDED\",\"fileType\":\"TO\"}}",
+          "/comments {\"text\":\"Text\",\"state\":\"PENDING\"," + anchor + "\"srcPath\":\"src/Old.java\",\"line\":6,"
+              + "\"lineType\":\"CONTEXT\",\"fileType\":\"TO\",\"multilineMarker\":{\"startLine\":4,\"startLineType\":\"REMOVED\"}}}",
+          "/comments {\"text\":\"Text\",\"parent\":{\"id\":2}}",
+          "/comments {\"text\":\"Text\",\"state\":\"PENDING\",\"parent\":{\"id\":2}}"), changes(server, "POST"));
+    }
+  }
+
+  @Test
+  void changesOfComments( ) throws Exception {
+    try (FakeServer server = new FakeServer(BitbucketServerTest::answerDetails)) {
+      BitbucketServer bitbucket = new BitbucketServer(new JsonClient(), server.uri());
+      PullRequest pullRequest = pullRequest(server);
+      bitbucket.editComment(pullRequest, "2", "Text", LOGIN);
+      bitbucket.resolve(pullRequest, "2", true, LOGIN);
+      // Task
+      bitbucket.resolve(pullRequest, "9", true, LOGIN);
+      bitbucket.resolve(pullRequest, "9", false, LOGIN);
+      bitbucket.deleteComment(pullRequest, "2", LOGIN);
+      assertEquals(List.of("/comments/2 {\"text\":\"Text\",\"version\":5}",
+          "/comments/2 {\"threadResolved\":true,\"version\":5}", "/comments/9 {\"state\":\"RESOLVED\",\"version\":5}",
+          "/comments/9 {\"state\":\"OPEN\",\"version\":5}"), changes(server, "PUT"));
+      assertEquals(List.of("/comments/2?version=5 "), changes(server, "DELETE"));
+    }
+  }
+
+  /**
+   * @return Resources relative to the pull request with the content.
+   */
+  private static List<String> changes( FakeServer server, String method ) {
+    return server.requests(method).stream()
+        .map(request -> request.resource().replace(PULL_REQUEST, "") + " " + request.body()).toList();
   }
 
   @Test
@@ -236,8 +321,9 @@ class BitbucketServerTest {
     }
   }
 
-  private static Comment comment( String author, String text ) {
-    return new Comment(author, Instant.ofEpochMilli(1766000000000L), "<p>" + text + "</p>\n");
+  private static Comment comment( int id, String author, String text ) {
+    return new Comment(String.valueOf(id), author, false, false, Instant.ofEpochMilli(1766000000000L),
+        "<p>" + text + "</p>\n", text);
   }
 
   private static PullRequestDetails loadDetails( FakeServer server ) throws Exception {
@@ -299,6 +385,19 @@ class BitbucketServerTest {
           + activity("ADDED", "\"commentAnchor\": { \"path\": \"src/A.java\", \"line\": 12, \"orphaned\": false },",
               comment(2, "Anna", "Why?", comment(3, "Jane", "Because", comment(4, "Anna", "OK", ""))))
           + "," + activity("ADDED", "", comment(1, "Ben", "General", "")));
+    }
+    if (resource.equals(pullRequest + "/review")) {
+      return page(null, "");
+    }
+    if (resource.startsWith(pullRequest + "/comments/")) {
+      return Response.ok("{ \"version\": 5, \"severity\": \"" + (resource.endsWith("/9") ? "BLOCKER" : "NORMAL") + "\" }");
+    }
+    if (resource.startsWith(pullRequest + "/diff/src/a%20b/A.java?contextLines=0&withComments=false&srcPath=src")) {
+      return Response.ok("""
+          { "diffs": [ { "hunks": [ { "segments": [
+            { "type": "REMOVED", "lines": [ { "source": 4, "destination": 5 } ] },
+            { "type": "ADDED", "lines": [ { "source": 5, "destination": 5 } ] } ] } ] } ] }
+          """);
     }
     if (resource.equals(pullRequest + "/commits")) {
       return page(null, "{ \"id\": \"abcdef\", \"displayId\": \"abc\", \"message\": \"Subject\\n\\nBody\","

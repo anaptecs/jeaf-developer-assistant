@@ -13,11 +13,12 @@ import java.util.stream.Collectors;
  * @param myReview Review of the user or <code>null</code> if the user has neither approved nor requested changes.
  * @param mergeOptions <code>null</code> if the options could not be loaded.
  * @param commits Commits, newest first.
+ * @param reviewStarted <code>true</code> if the user has collected comments that are not visible to others yet.
  * @param problems Messages about details that are missing or incomplete.
  */
 record PullRequestDetails(Instant created, String description, String headCommit, List<Reviewer> reviewers,
     ReviewStatus myReview, Mergeability mergeability, MergeOptions mergeOptions, List<Check> checks,
-    List<CommentThread> threads, List<Commit> commits, List<String> problems) {
+    List<CommentThread> threads, List<Commit> commits, boolean reviewStarted, List<String> problems) {
 
   /**
    * @return <code>true</code> if the pull request is neither merged nor closed.
@@ -91,16 +92,57 @@ record PullRequestDetails(Instant created, String description, String headCommit
   }
 
   /**
-   * @param location File and line, empty for comments on the whole pull request.
-   * @param comments Comment followed by its replies.
+   * @return Number of comments that are not visible to others yet.
    */
-  record CommentThread(String location, boolean resolved, List<Comment> comments) {
+  long drafts( ) {
+    return threads.stream().flatMap(thread -> thread.comments().stream()).filter(Comment::draft).count();
   }
 
   /**
-   * @param text Text as HTML.
+   * @param anchor <code>null</code> for comments on the whole pull request.
+   * @param comments Comment followed by its replies.
    */
-  record Comment(String author, Instant created, String text) {
+  record CommentThread(String id, Anchor anchor, boolean resolved, List<Comment> comments) {
+    /**
+     * @return File and line, empty for comments on the whole pull request.
+     */
+    String location( ) {
+      return anchor == null ? "" : anchor.path() + (anchor.line() > 0 ? ":" + anchor.lines() : "")
+          + (anchor.outdated() ? " (outdated)" : "");
+    }
+  }
+
+  /**
+   * Version of a file.
+   */
+  enum Side {
+    OLD, NEW
+  }
+
+  /**
+   * Commented lines.
+   *
+   * @param startLine First line, same as the last one if only one line is commented.
+   * @param line Last line or 0 if the whole file is commented.
+   * @param outdated <code>true</code> if the line is no longer part of the changes.
+   */
+  record Anchor(String path, Side startSide, int startLine, Side side, int line, boolean outdated) {
+    boolean isRange( ) {
+      return startLine != line || startSide != side;
+    }
+
+    String lines( ) {
+      return isRange() ? startLine + "-" + line : String.valueOf(line);
+    }
+  }
+
+  /**
+   * @param own <code>true</code> if the user is the author.
+   * @param draft <code>true</code> if the comment is not visible to others yet.
+   * @param text Text as HTML.
+   * @param source Text as Markdown.
+   */
+  record Comment(String id, String author, boolean own, boolean draft, Instant created, String text, String source) {
   }
 
   /**

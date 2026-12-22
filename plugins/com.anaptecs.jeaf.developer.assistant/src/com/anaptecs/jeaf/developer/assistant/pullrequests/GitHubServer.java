@@ -25,6 +25,7 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.BranchDel
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeMethod;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeRequest;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MessageType;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Anchor;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Check;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CheckState;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Comment;
@@ -34,6 +35,7 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mer
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mergeability;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Reviewer;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Side;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Checks;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Label;
 import com.google.gson.JsonArray;
@@ -102,8 +104,11 @@ final class GitHubServer implements PullRequestServer {
             latestOpinionatedReviews(first: 100) { nodes { state author { login } } }
             reviews(last: 100) { totalCount nodes { state bodyHTML createdAt author { login } } }
             comments(last: 100) { totalCount nodes { bodyHTML createdAt author { login } } }
-            reviewThreads(last: 100) { totalCount nodes { isResolved isOutdated path line
-              comments(first: 100) { totalCount nodes { bodyHTML createdAt author { login } } } } }
+            pendingReviews: reviews(states: PENDING, first: 1) { nodes { id } }
+            reviewThreads(last: 100) { totalCount nodes { id isResolved isOutdated path line startLine originalLine
+              originalStartLine diffSide startDiffSide
+              comments(first: 100) { totalCount nodes { id state body bodyHTML createdAt viewerDidAuthor
+                author { login } } } } }
             commits(last: 100) { totalCount nodes { commit {
               abbreviatedOid messageHeadline authoredDate url author { name user { login } } } } }
             lastCommit: commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { totalCount nodes {
@@ -124,6 +129,7 @@ final class GitHubServer implements PullRequestServer {
           pullRequest(number: $number) {
             id state mergeable mergeStateStatus headRefOid headRef { id }
             latestOpinionatedReviews(first: 100) { nodes { id state author { login } } }
+            pendingReviews: reviews(states: PENDING, first: 1) { nodes { id } }
           }
         }
       }
@@ -315,12 +321,120 @@ final class GitHubServer implements PullRequestServer {
     return new PullRequestDetails(Instant.parse(details.get("createdAt").getAsString()),
         JsonClient.text(details, "bodyHTML"), JsonClient.text(details, "headRefOid"),
         toReviewers(details, pullRequest.author(), problems), toMyReview(response),
-        toMergeability(pullRequest(state)), toMergeOptions(repository, details, pullRequest.fromFork()), checks, toThreads(details, problems), commits, List.copyOf(problems));
+        toMergeability(pullRequest(state)), toMergeOptions(repository, details, pullRequest.fromFork()), checks,
+        toThreads(details, problems), commits, pendingReview(details) != null, List.copyOf(problems));
+  }
+
+  @Override
+  public void addComment( PullRequest pullRequest, String headCommit, NewComment comment, ServerLogin login )
+    throws IOException, InterruptedException {
+    JsonObject current = pullRequest(queryPullRequest(STATE, pullRequest, login));
+    PullRequestServer.checkHeadCommit(headCommit, JsonClient.text(current, "headRefOid"));
+    Anchor anchor = comment.anchor();
+    JsonObject thread = new JsonObject();
+    thread.addProperty("path", anchor.path());
+    thread.addProperty("line", anchor.line());
+    thread.addProperty("side", toDiffSide(anchor.side()));
+    if (anchor.isRange()) {
+      thread.addProperty("startLine", anchor.startLine());
+      thread.addProperty("startSide", toDiffSide(anchor.startSide()));
+    }
+    thread.addProperty("body", comment.text());
+
+    if (comment.draft()) {
+      // Starts a review if there is none
+      thread.add("pullRequestId", current.get("id"));
+      JsonObject result =
+          mutate("addPullRequestReviewThread", "AddPullRequestReviewThreadInput", thread, "thread { id }", login);
+      if (!(result.get("thread") instanceof JsonObject)) {
+        throw new IOException("GitHub doesn't accept comments on this line.");
+      }
+      return;
+    }
+    JsonArray threads = new JsonArray();
+    threads.add(thread);
+    JsonObject input = new JsonObject();
+    input.add("pullRequestId", current.get("id"));
+    input.addProperty("commitOID", headCommit);
+    input.addProperty("event", "COMMENT");
+    input.add("threads", threads);
+    mutate("addPullRequestReview", "AddPullRequestReviewInput", input, login);
+  }
+
+  private static String toDiffSide( Side side ) {
+    return side == Side.OLD ? "LEFT" : "RIGHT";
+  }
+
+  @Override
+  public void reply( PullRequest pullRequest, String threadID, String text, boolean draft, ServerLogin login )
+    throws IOException, InterruptedException {
+    JsonObject input = new JsonObject();
+    input.addProperty("pullRequestReviewThreadId", threadID);
+    input.addProperty("body", text);
+    if (draft) {
+      // Without a review, GitHub publishes replies immediately
+      input.addProperty("pullRequestReviewId", startReview(pullRequest, login));
+    }
+    mutate("addPullRequestReviewThreadReply", "AddPullRequestReviewThreadReplyInput", input, login);
+  }
+
+  /**
+   * @return ID of the unfinished review.
+   */
+  private String startReview( PullRequest pullRequest, ServerLogin login ) throws IOException, InterruptedException {
+    JsonObject current = pullRequest(queryPullRequest(STATE, pullRequest, login));
+    String review = pendingReview(current);
+    if (review != null) {
+      return review;
+    }
+    JsonObject input = new JsonObject();
+    input.add("pullRequestId", current.get("id"));
+    input.add("commitOID", current.get("headRefOid"));
+    return JsonClient.text(mutate("addPullRequestReview", "AddPullRequestReviewInput", input,
+        "pullRequestReview { id }", login).getAsJsonObject("pullRequestReview"), "id");
+  }
+
+  /**
+   * @return ID of the unfinished review or <code>null</code>. Reviews of other users are not visible.
+   */
+  private static String pendingReview( JsonObject pullRequest ) {
+    return nodes(pullRequest, "pendingReviews", new HashSet<>()).stream().map(review -> JsonClient.text(review, "id"))
+        .findFirst().orElse(null);
+  }
+
+  @Override
+  public void editComment( PullRequest pullRequest, String commentID, String text, ServerLogin login )
+    throws IOException, InterruptedException {
+    JsonObject input = new JsonObject();
+    input.addProperty("pullRequestReviewCommentId", commentID);
+    input.addProperty("body", text);
+    mutate("updatePullRequestReviewComment", "UpdatePullRequestReviewCommentInput", input, login);
+  }
+
+  @Override
+  public void deleteComment( PullRequest pullRequest, String commentID, ServerLogin login )
+    throws IOException, InterruptedException {
+    JsonObject input = new JsonObject();
+    input.addProperty("id", commentID);
+    mutate("deletePullRequestReviewComment", "DeletePullRequestReviewCommentInput", input, login);
+  }
+
+  @Override
+  public void resolve( PullRequest pullRequest, String threadID, boolean resolved, ServerLogin login )
+    throws IOException, InterruptedException {
+    JsonObject input = new JsonObject();
+    input.addProperty("threadId", threadID);
+    if (resolved) {
+      mutate("resolveReviewThread", "ResolveReviewThreadInput", input, login);
+    }
+    else {
+      mutate("unresolveReviewThread", "UnresolveReviewThreadInput", input, login);
+    }
   }
 
   @Override
   public void review( PullRequest pullRequest, String headCommit, ReviewAction action, String comment,
-      ServerLogin login ) throws IOException, InterruptedException {
+      boolean reviewStarted, ServerLogin login ) throws IOException, InterruptedException {
     JsonObject response = queryPullRequest(STATE, pullRequest, login);
     JsonObject input = new JsonObject();
     if (action == ReviewAction.WITHDRAW) {
@@ -334,13 +448,27 @@ final class GitHubServer implements PullRequestServer {
       return;
     }
     JsonObject current = pullRequest(response);
-    PullRequestServer.checkHeadCommit(headCommit, JsonClient.text(current, "headRefOid"));
-    input.add("pullRequestId", current.get("id"));
-    input.addProperty("commitOID", headCommit);
+    String pendingReview = pendingReview(current);
+    if (action == ReviewAction.COMMENT) {
+      if (pendingReview == null) {
+        throw new IOException("There are no collected comments.");
+      }
+    }
+    else {
+      PullRequestServer.checkHeadCommit(headCommit, JsonClient.text(current, "headRefOid"));
+    }
     input.addProperty("event", action.name());
     if (action == ReviewAction.REQUEST_CHANGES) {
       input.addProperty("body", comment);
     }
+    if (pendingReview != null) {
+      // Only one unfinished review is possible
+      input.addProperty("pullRequestReviewId", pendingReview);
+      mutate("submitPullRequestReview", "SubmitPullRequestReviewInput", input, login);
+      return;
+    }
+    input.add("pullRequestId", current.get("id"));
+    input.addProperty("commitOID", headCommit);
     mutate("addPullRequestReview", "AddPullRequestReviewInput", input, login);
   }
 
@@ -413,13 +541,22 @@ final class GitHubServer implements PullRequestServer {
 
   private void mutate( String mutation, String inputType, JsonObject input, ServerLogin login )
     throws IOException, InterruptedException {
+    mutate(mutation, inputType, input, "clientMutationId", login);
+  }
+
+  /**
+   * @param fields Fields of the result.
+   */
+  private JsonObject mutate( String mutation, String inputType, JsonObject input, String fields, ServerLogin login )
+    throws IOException, InterruptedException {
     JsonObject variables = new JsonObject();
     variables.add("input", input);
     JsonObject response = query("mutation($input: " + inputType + "!) { " + mutation
-        + "(input: $input) { clientMutationId } }", variables, login);
+        + "(input: $input) { " + fields + " } }", variables, login);
     if (response.get("errors") instanceof JsonArray errors && !errors.isEmpty()) {
       throw new IOException(errorMessage(response, null));
     }
+    return response.getAsJsonObject("data").getAsJsonObject(mutation);
   }
 
   /**
@@ -565,19 +702,17 @@ final class GitHubServer implements PullRequestServer {
   private static List<CommentThread> toThreads( JsonObject details, Set<String> problems ) {
     List<CommentThread> threads = new ArrayList<>();
     nodes(details, "comments", problems)
-        .forEach(comment -> threads.add(new CommentThread("", false, List.of(toComment(comment)))));
+        .forEach(comment -> threads.add(new CommentThread("", null, false, List.of(toComment(comment)))));
     for (JsonObject review : nodes(details, "reviews", problems)) {
       if (!JsonClient.text(review, "bodyHTML").isEmpty()) {
-        threads.add(new CommentThread("", false, List.of(toComment(review))));
+        threads.add(new CommentThread("", null, false, List.of(toComment(review))));
       }
     }
     for (JsonObject thread : nodes(details, "reviewThreads", problems)) {
-      String line = JsonClient.text(thread, "line");
-      String location = JsonClient.text(thread, "path") + (line.isEmpty() ? "" : ":" + line)
-          + (thread.get("isOutdated").getAsBoolean() ? " (outdated)" : "");
       List<Comment> comments = nodes(thread, "comments", problems).stream().map(GitHubServer::toComment).toList();
       if (!comments.isEmpty()) {
-        threads.add(new CommentThread(location, thread.get("isResolved").getAsBoolean(), comments));
+        threads.add(new CommentThread(JsonClient.text(thread, "id"), toAnchor(thread),
+            thread.get("isResolved").getAsBoolean(), comments));
       }
     }
     threads.sort(Comparator.comparing(thread -> thread.comments().get(0).created()));
@@ -585,8 +720,30 @@ final class GitHubServer implements PullRequestServer {
   }
 
   private static Comment toComment( JsonObject comment ) {
-    return new Comment(login(comment), Instant.parse(comment.get("createdAt").getAsString()),
-        JsonClient.text(comment, "bodyHTML"));
+    return new Comment(JsonClient.text(comment, "id"), login(comment), isTrue(comment, "viewerDidAuthor"),
+        "PENDING".equals(JsonClient.text(comment, "state")), Instant.parse(comment.get("createdAt").getAsString()),
+        JsonClient.text(comment, "bodyHTML"), JsonClient.text(comment, "body"));
+  }
+
+  private static Anchor toAnchor( JsonObject thread ) {
+    // Outdated threads only have their original lines
+    boolean current = !JsonClient.text(thread, "line").isEmpty();
+    int line = line(thread, current ? "line" : "originalLine");
+    int startLine = line(thread, current ? "startLine" : "originalStartLine");
+    Side side = toSide(thread, "diffSide");
+    // The start is only valid if there is also a side
+    boolean range = startLine > 0 && !JsonClient.text(thread, "startDiffSide").isEmpty();
+    return new Anchor(JsonClient.text(thread, "path"), range ? toSide(thread, "startDiffSide") : side,
+        range ? startLine : line, side, line, thread.get("isOutdated").getAsBoolean());
+  }
+
+  private static int line( JsonObject thread, String name ) {
+    String line = JsonClient.text(thread, name);
+    return line.isEmpty() ? 0 : Integer.parseInt(line);
+  }
+
+  private static Side toSide( JsonObject thread, String name ) {
+    return "LEFT".equals(JsonClient.text(thread, name)) ? Side.OLD : Side.NEW;
   }
 
   private static Commit toCommit( JsonObject commit ) {

@@ -12,6 +12,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -19,11 +20,14 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.BranchDeletion;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeMethod;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeRequest;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MessageType;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Anchor;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Check;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CheckState;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Comment;
@@ -33,6 +37,7 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mer
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mergeability;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Reviewer;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Side;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Checks;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -160,17 +165,22 @@ final class BitbucketServer implements PullRequestServer {
           executor.submit(( ) -> loadPages(BUILD_STATUS_API, "commits/" + lastCommit + "?", login).stream()
               .map(BitbucketServer::toCheck).toList());
       Future<List<CommentThread>> threads =
-          executor.submit(( ) -> toThreads(loadPages(API, resource + "/activities?", login)));
+          executor.submit(( ) -> toThreads(loadPages(API, resource + "/activities?", login), login));
+      Future<List<JsonObject>> drafts = executor.submit(( ) -> loadPages(API, resource + "/review?", login));
       Future<List<Commit>> commits = executor.submit(( ) -> loadPages(API, resource + "/commits?", login).stream()
           .map(commit -> toCommit(commit, pullRequest.webURL())).toList());
 
       List<String> problems = new ArrayList<>();
+      List<CommentThread> allThreads = addDrafts(get(threads, List.of(), "Comments", problems),
+          get(drafts, List.of(), "Collected comments", problems), login);
+      boolean reviewStarted =
+          allThreads.stream().flatMap(thread -> thread.comments().stream()).anyMatch(Comment::draft);
       return new PullRequestDetails(Instant.ofEpochMilli(details.get("createdDate").getAsLong()),
           Markdown.toHtml(JsonClient.text(details, "description")), lastCommit, toReviewers(details),
           toMyReview(details, login), get(mergeability, new Mergeability(MergeState.UNKNOWN, List.of()), "Merge", problems),
           get(mergeOptions, null, "Merge options", problems),
-          get(checks, List.of(), "Builds", problems), get(threads, List.of(), "Comments", problems),
-          get(commits, List.of(), "Commits", problems), problems);
+          get(checks, List.of(), "Builds", problems), allThreads,
+          get(commits, List.of(), "Commits", problems), reviewStarted, problems);
     }
     finally {
       executor.shutdownNow();
@@ -178,22 +188,162 @@ final class BitbucketServer implements PullRequestServer {
   }
 
   @Override
+  public void addComment( PullRequest pullRequest, String headCommit, NewComment comment, ServerLogin login )
+    throws IOException, InterruptedException {
+    URI uri = URI.create(server + API + resource(pullRequest));
+    PullRequestServer.checkHeadCommit(headCommit, lastCommit(client.get(uri, login.asBasic())));
+    Anchor anchor = comment.anchor();
+    Map<Side, Set<Integer>> changedLines = loadChangedLines(uri, comment, login);
+    JsonObject jsonAnchor = new JsonObject();
+    jsonAnchor.addProperty("diffType", "EFFECTIVE");
+    jsonAnchor.addProperty("path", anchor.path());
+    if (!comment.previousPath().equals(anchor.path())) {
+      jsonAnchor.addProperty("srcPath", comment.previousPath());
+    }
+    jsonAnchor.addProperty("line", anchor.line());
+    jsonAnchor.addProperty("lineType", lineType(anchor.side(), anchor.line(), changedLines));
+    jsonAnchor.addProperty("fileType", anchor.side() == Side.OLD ? "FROM" : "TO");
+    if (anchor.isRange()) {
+      JsonObject start = new JsonObject();
+      start.addProperty("startLine", anchor.startLine());
+      start.addProperty("startLineType", lineType(anchor.startSide(), anchor.startLine(), changedLines));
+      jsonAnchor.add("multilineMarker", start);
+    }
+    JsonObject body = createComment(comment.text(), comment.draft());
+    body.add("anchor", jsonAnchor);
+    client.post(URI.create(uri + "/comments"), login.asBasic(), body);
+  }
+
+  private static JsonObject createComment( String text, boolean draft ) {
+    JsonObject comment = new JsonObject();
+    comment.addProperty("text", text);
+    if (draft) {
+      comment.addProperty("state", "PENDING");
+    }
+    return comment;
+  }
+
+  private static String lineType( Side side, int line, Map<Side, Set<Integer>> changedLines ) {
+    return !changedLines.get(side).contains(line) ? "CONTEXT" : side == Side.OLD ? "REMOVED" : "ADDED";
+  }
+
+  /**
+   * The type of a line has to match the changes calculated by Bitbucket, they may differ from the ones of JGit.
+   */
+  private Map<Side, Set<Integer>> loadChangedLines( URI pullRequest, NewComment comment, ServerLogin login )
+    throws IOException, InterruptedException {
+    String path = Stream.of(comment.anchor().path().split("/")).map(BitbucketServer::encode)
+        .collect(Collectors.joining("/"));
+    JsonObject response = client.get(URI.create(pullRequest + "/diff/" + path
+        + "?contextLines=0&withComments=false&srcPath=" + encode(comment.previousPath())), login.asBasic());
+    Map<Side, Set<Integer>> lines = Map.of(Side.OLD, new HashSet<>(), Side.NEW, new HashSet<>());
+    for (JsonObject diff : objects(response, "diffs")) {
+      for (JsonObject hunk : objects(diff, "hunks")) {
+        for (JsonObject segment : objects(hunk, "segments")) {
+          String type = JsonClient.text(segment, "type");
+          for (JsonObject line : objects(segment, "lines")) {
+            if ("REMOVED".equals(type)) {
+              lines.get(Side.OLD).add(line.get("source").getAsInt());
+            }
+            else if ("ADDED".equals(type)) {
+              lines.get(Side.NEW).add(line.get("destination").getAsInt());
+            }
+          }
+        }
+      }
+    }
+    return lines;
+  }
+
+  /**
+   * @return Entries of an optional array.
+   */
+  private static List<JsonObject> objects( JsonObject parent, String name ) {
+    List<JsonObject> objects = new ArrayList<>();
+    if (parent.get(name) instanceof JsonArray values) {
+      values.forEach(value -> objects.add(value.getAsJsonObject()));
+    }
+    return objects;
+  }
+
+  @Override
+  public void reply( PullRequest pullRequest, String threadID, String text, boolean draft, ServerLogin login )
+    throws IOException, InterruptedException {
+    JsonObject parent = new JsonObject();
+    parent.addProperty("id", Long.valueOf(threadID));
+    JsonObject reply = createComment(text, draft);
+    reply.add("parent", parent);
+    client.post(URI.create(server + API + resource(pullRequest) + "/comments"), login.asBasic(), reply);
+  }
+
+  @Override
+  public void editComment( PullRequest pullRequest, String commentID, String text, ServerLogin login )
+    throws IOException, InterruptedException {
+    URI uri = commentURI(pullRequest, commentID);
+    JsonObject change = new JsonObject();
+    change.addProperty("text", text);
+    change.add("version", client.get(uri, login.asBasic()).get("version"));
+    client.put(uri, login.asBasic(), change);
+  }
+
+  @Override
+  public void deleteComment( PullRequest pullRequest, String commentID, ServerLogin login )
+    throws IOException, InterruptedException {
+    URI uri = commentURI(pullRequest, commentID);
+    int version = client.get(uri, login.asBasic()).get("version").getAsInt();
+    client.delete(URI.create(uri + "?version=" + version), login.asBasic());
+  }
+
+  @Override
+  public void resolve( PullRequest pullRequest, String threadID, boolean resolved, ServerLogin login )
+    throws IOException, InterruptedException {
+    URI uri = commentURI(pullRequest, threadID);
+    JsonObject comment = client.get(uri, login.asBasic());
+    JsonObject change = new JsonObject();
+    if ("BLOCKER".equals(JsonClient.text(comment, "severity"))) {
+      // Task
+      change.addProperty("state", resolved ? "RESOLVED" : "OPEN");
+    }
+    else {
+      change.addProperty("threadResolved", resolved);
+    }
+    change.add("version", comment.get("version"));
+    client.put(uri, login.asBasic(), change);
+  }
+
+  private URI commentURI( PullRequest pullRequest, String commentID ) {
+    return URI.create(server + API + resource(pullRequest) + "/comments/" + encode(commentID));
+  }
+
+  @Override
   public void review( PullRequest pullRequest, String headCommit, ReviewAction action, String comment,
-      ServerLogin login ) throws IOException, InterruptedException {
+      boolean reviewStarted, ServerLogin login ) throws IOException, InterruptedException {
+    URI uri = URI.create(server + API + resource(pullRequest));
+    if (action != ReviewAction.WITHDRAW) {
+      JsonObject current = client.get(uri, login.asBasic());
+      if (action != ReviewAction.COMMENT) {
+        PullRequestServer.checkHeadCommit(headCommit, lastCommit(current));
+      }
+      if (reviewStarted) {
+        client.put(URI.create(uri + "/review?version=" + current.get("version").getAsInt()), login.asBasic(),
+            new JsonObject());
+      }
+      if (action == ReviewAction.COMMENT) {
+        return;
+      }
+    }
     JsonObject participant = new JsonObject();
     participant.addProperty("status", switch (action) {
       case APPROVE -> "APPROVED";
       case REQUEST_CHANGES -> "NEEDS_WORK";
       case WITHDRAW -> "UNAPPROVED";
+      case COMMENT -> throw new IllegalArgumentException(action.name());
     });
     if (action != ReviewAction.WITHDRAW) {
-      JsonObject current = client.get(URI.create(server + API + resource(pullRequest)), login.asBasic());
-      PullRequestServer.checkHeadCommit(headCommit, lastCommit(current));
       // Rejected by Bitbucket if there is a newer commit in the meantime
       participant.addProperty("lastReviewedCommit", headCommit);
     }
-    client.put(URI.create(server + API + resource(pullRequest) + "/participants/" + encode(loadUserSlug(login))),
-        login.asBasic(), participant);
+    client.put(URI.create(uri + "/participants/" + encode(loadUserSlug(login))), login.asBasic(), participant);
   }
 
   /**
@@ -348,7 +498,7 @@ final class BitbucketServer implements PullRequestServer {
     }, JsonClient.text(build, "url"));
   }
 
-  private static List<CommentThread> toThreads( List<JsonObject> activities ) {
+  private static List<CommentThread> toThreads( List<JsonObject> activities, ServerLogin login ) {
     List<CommentThread> threads = new ArrayList<>();
     Set<Long> known = new HashSet<>();
     // Newest activities are first
@@ -360,36 +510,88 @@ final class BitbucketServer implements PullRequestServer {
       }
       JsonObject comment = activity.getAsJsonObject("comment");
       List<Comment> comments = new ArrayList<>();
-      addComments(comment, comments, known);
+      addComments(comment, comments, known, login);
       // Replies are already part of their thread
       if (!comments.isEmpty()) {
-        boolean resolved = "RESOLVED".equals(JsonClient.text(comment, "state"))
-            || "true".equals(JsonClient.text(comment, "threadResolved"));
-        threads.add(new CommentThread(location(activity), resolved, comments));
+        threads.add(toThread(comment, activity.get("commentAnchor"), comments));
       }
     }
     return threads;
   }
 
-  private static void addComments( JsonObject comment, List<Comment> comments, Set<Long> known ) {
-    if (known.add(comment.get("id").getAsLong())) {
-      comments.add(new Comment(displayName(comment.getAsJsonObject("author")),
-          Instant.ofEpochMilli(comment.get("createdDate").getAsLong()),
-          Markdown.toHtml(JsonClient.text(comment, "text"))));
-      if (comment.get("comments") instanceof JsonArray replies) {
-        replies.forEach(reply -> addComments(reply.getAsJsonObject(), comments, known));
+  private static CommentThread toThread( JsonObject comment, JsonElement anchor, List<Comment> comments ) {
+    boolean resolved = "RESOLVED".equals(JsonClient.text(comment, "state"))
+        || "true".equals(JsonClient.text(comment, "threadResolved"));
+    return new CommentThread(JsonClient.text(comment, "id"),
+        anchor instanceof JsonObject jsonAnchor ? toAnchor(jsonAnchor) : null, resolved, comments);
+  }
+
+  /**
+   * Adds the collected comments of the user, they are not part of the activities.
+   */
+  private static List<CommentThread> addDrafts( List<CommentThread> threads, List<JsonObject> drafts,
+      ServerLogin login ) {
+    List<CommentThread> result = new ArrayList<>(threads);
+    for (JsonObject draft : drafts) {
+      List<Comment> comments = new ArrayList<>();
+      addComments(draft, comments, new HashSet<>(), login);
+      // Replies belong to the thread of their comment
+      Set<String> ids = comments.stream().map(Comment::id).collect(Collectors.toCollection(HashSet::new));
+      if (draft.get("parent") instanceof JsonObject parent) {
+        ids.add(JsonClient.text(parent, "id"));
       }
+      Optional<CommentThread> existing = result.stream()
+          .filter(thread -> thread.comments().stream().anyMatch(comment -> ids.contains(comment.id()))).findFirst();
+      if (existing.isEmpty()) {
+        result.add(toThread(draft, draft.get("anchor"), comments));
+        continue;
+      }
+      CommentThread thread = existing.get();
+      List<Comment> merged = new ArrayList<>(thread.comments());
+      comments.stream().filter(comment -> merged.stream().noneMatch(known -> known.id().equals(comment.id())))
+          .forEach(merged::add);
+      result.set(result.indexOf(thread), new CommentThread(thread.id(), thread.anchor(), thread.resolved(), merged));
+    }
+    return result;
+  }
+
+  private static void addComments( JsonObject comment, List<Comment> comments, Set<Long> known, ServerLogin login ) {
+    if (known.add(comment.get("id").getAsLong())) {
+      String text = JsonClient.text(comment, "text");
+      JsonObject author = comment.getAsJsonObject("author");
+      comments.add(new Comment(JsonClient.text(comment, "id"), displayName(author), isUser(author, login),
+          "PENDING".equals(JsonClient.text(comment, "state")),
+          Instant.ofEpochMilli(comment.get("createdDate").getAsLong()), Markdown.toHtml(text), text));
+      objects(comment, "comments").forEach(reply -> addComments(reply, comments, known, login));
     }
   }
 
-  private static String location( JsonObject activity ) {
-    if (!(activity.get("commentAnchor") instanceof JsonObject anchor)) {
-      return "";
-    }
+  private static Anchor toAnchor( JsonObject anchor ) {
     // Comments on whole files have no line
-    String line = JsonClient.text(anchor, "line");
-    return JsonClient.text(anchor, "path") + (line.isEmpty() ? "" : ":" + line)
-        + ("true".equals(JsonClient.text(anchor, "orphaned")) ? " (outdated)" : "");
+    int line = anchor.has("line") ? anchor.get("line").getAsInt() : 0;
+    Side side = "FROM".equals(JsonClient.text(anchor, "fileType")) ? Side.OLD : Side.NEW;
+    Side startSide = side;
+    int startLine = line;
+    if (anchor.get("multilineMarker") instanceof JsonObject start && start.has("startLine")) {
+      startLine = start.get("startLine").getAsInt();
+      startSide = switch (JsonClient.text(start, "startLineType")) {
+        case "REMOVED" -> Side.OLD;
+        case "ADDED" -> Side.NEW;
+        default -> side;
+      };
+    }
+    return new Anchor(path(anchor), startSide, startLine, side, line,
+        "true".equals(JsonClient.text(anchor, "orphaned")));
+  }
+
+  /**
+   * Depending on the resource, paths are texts or objects.
+   */
+  private static String path( JsonObject anchor ) {
+    if (anchor.get("path") instanceof JsonObject path && path.get("components") instanceof JsonArray components) {
+      return components.asList().stream().map(JsonElement::getAsString).collect(Collectors.joining("/"));
+    }
+    return JsonClient.text(anchor, "path");
   }
 
   private static Commit toCommit( JsonObject commit, String pullRequestURL ) {

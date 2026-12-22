@@ -4,13 +4,14 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
 
-import org.eclipse.compare.CompareUI;
+import org.eclipse.core.runtime.ILog;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.jobs.Job;
-import org.eclipse.jgit.diff.DiffEntry;
+import org.eclipse.ui.PartInitException;
 import org.eclipse.ui.PlatformUI;
 
 /**
@@ -48,21 +49,32 @@ final class OpenPullRequestJob extends Job {
     try {
       CompletableFuture<Loaded<PullRequestDetails>> loadDetails =
           CompletableFuture.supplyAsync(( ) -> Loaded.of(( ) -> loader.loadDetails(pullRequest)), executor);
-      Loaded<List<DiffEntry>> changes = Loaded.of(( ) -> {
+      AtomicReference<String> headCommit = new AtomicReference<>();
+      Loaded<List<ChangedFile>> changes = Loaded.of(( ) -> {
         PullRequestBranch branch = new PullRequestBranch(pullRequest, local);
         branch.fetch(logins);
+        headCommit.set(branch.headCommit());
         return branch.changes();
       });
       Loaded<PullRequestDetails> details = loadDetails.join();
       if (monitor.isCanceled()) {
         return Status.CANCEL_STATUS;
       }
-      PlatformUI.getWorkbench().getDisplay().asyncExec(( ) -> CompareUI
-          .openCompareEditor(new PullRequestInput(pullRequest, local, details, changes, loader, changeListener)));
+      PlatformUI.getWorkbench().getDisplay().asyncExec(( ) -> open(new PullRequestEditorInput(
+          new PullRequestSession(pullRequest, loader, details, headCommit.get(), changeListener), changes)));
       return Status.OK_STATUS;
     }
     finally {
       executor.shutdownNow();
+    }
+  }
+
+  private static void open( PullRequestEditorInput input ) {
+    try {
+      PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage().openEditor(input, PullRequestEditor.ID);
+    }
+    catch (PartInitException e) {
+      ILog.of(OpenPullRequestJob.class).error("Unable to open the pull request", e);
     }
   }
 }

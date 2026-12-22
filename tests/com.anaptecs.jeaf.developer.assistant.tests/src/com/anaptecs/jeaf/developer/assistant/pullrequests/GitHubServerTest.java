@@ -21,14 +21,17 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.BranchDel
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeMethod;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeRequest;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MessageType;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Anchor;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Check;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CheckState;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Comment;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CommentThread;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Commit;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.MergeState;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mergeability;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Reviewer;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Side;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Checks;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Label;
 import com.google.gson.JsonObject;
@@ -62,10 +65,14 @@ class GitHubServerTest {
         "comments": { "totalCount": 1, "nodes": [
           { "bodyHTML": "<p>First</p>", "createdAt": "2026-12-19T09:00:00Z", "author": null } ] },
         "reviewThreads": { "totalCount": 1, "nodes": [
-          { "isResolved": true, "isOutdated": false, "path": "src/A.java", "line": 12,
+          { "id": "T1", "isResolved": true, "isOutdated": false, "path": "src/A.java", "line": 12, "startLine": 12,
+            "originalLine": 10, "originalStartLine": 10, "diffSide": "RIGHT", "startDiffSide": null,
             "comments": { "totalCount": 2, "nodes": [
-              { "bodyHTML": "<p>Why?</p>", "createdAt": "2026-12-20T09:00:00Z", "author": { "login": "ben" } },
-              { "bodyHTML": "<p>Fixed</p>", "createdAt": "2026-12-20T10:00:00Z", "author": { "login": "jane" } } ] } } ] },
+              { "id": "C1", "state": "SUBMITTED", "body": "Why?", "bodyHTML": "<p>Why?</p>",
+                "createdAt": "2026-12-20T09:00:00Z", "viewerDidAuthor": true, "author": { "login": "ben" } },
+              { "id": "C2", "state": "SUBMITTED", "body": "Fixed", "bodyHTML": "<p>Fixed</p>",
+                "createdAt": "2026-12-20T10:00:00Z", "viewerDidAuthor": false, "author": { "login": "jane" } } ] } } ] },
+        "pendingReviews": { "nodes": [] },
         "commits": { "totalCount": 120, "nodes": [
           { "commit": { "abbreviatedOid": "aaa", "messageHeadline": "First", "authoredDate": "2026-12-19T07:00:00Z",
             "url": "https://github.com/anaptecs/a/commit/aaa", "author": { "name": "Jane Doe", "user": { "login": "jane" } } } },
@@ -235,8 +242,13 @@ class GitHubServerTest {
       // Sorted by date
       assertEquals(List.of(":1", "src/A.java:12:2:resolved", ":1"), details.threads().stream().map(thread -> thread.location()
           + ":" + thread.comments().size() + (thread.resolved() ? ":resolved" : "")).toList());
-      assertEquals(new Comment("ghost", Instant.parse("2026-12-19T09:00:00Z"), "<p>First</p>"),
+      assertEquals(new Comment("", "ghost", false, false, Instant.parse("2026-12-19T09:00:00Z"), "<p>First</p>", ""),
           details.threads().get(0).comments().get(0));
+      assertEquals(new CommentThread("T1", new Anchor("src/A.java", Side.NEW, 12, Side.NEW, 12, false), true,
+          List.of(new Comment("C1", "ben", true, false, Instant.parse("2026-12-20T09:00:00Z"), "<p>Why?</p>", "Why?"),
+              new Comment("C2", "jane", false, false, Instant.parse("2026-12-20T10:00:00Z"), "<p>Fixed</p>", "Fixed"))),
+          details.threads().get(1));
+      assertFalse(details.reviewStarted());
       // Newest first
       assertEquals(List.of("bbb", "aaa"), details.commits().stream().map(Commit::id).toList());
       assertEquals(List.of("Jane Doe", "jane"), details.commits().stream().map(Commit::author).toList());
@@ -289,16 +301,87 @@ class GitHubServerTest {
 
   @Test
   void reviews( ) throws Exception {
-    assertEquals(List.of("addPullRequestReview {\"pullRequestId\":\"PR\",\"commitOID\":\"abcdef\",\"event\":\"APPROVE\"}"),
+    assertEquals(List.of("addPullRequestReview {\"event\":\"APPROVE\",\"pullRequestId\":\"PR\",\"commitOID\":\"abcdef\"}"),
         review(ReviewAction.APPROVE, "abcdef"));
     assertEquals(
-        List.of("addPullRequestReview {\"pullRequestId\":\"PR\",\"commitOID\":\"abcdef\",\"event\":\"REQUEST_CHANGES\","
-            + "\"body\":\"Too long\"}"),
+        List.of("addPullRequestReview {\"event\":\"REQUEST_CHANGES\",\"body\":\"Too long\","
+            + "\"pullRequestId\":\"PR\",\"commitOID\":\"abcdef\"}"),
         review(ReviewAction.REQUEST_CHANGES, "abcdef"));
     // Own review and not the one of another user
     assertEquals(List.of("dismissPullRequestReview {\"pullRequestReviewId\":\"R2\",\"message\":\"Review withdrawn\"}"),
         review(ReviewAction.WITHDRAW, "abcdef"));
     assertEquals(List.of(PullRequestServer.NEW_COMMITS), review(ReviewAction.APPROVE, "older"));
+  }
+
+  @Test
+  void comments( ) throws Exception {
+    Anchor line = new Anchor("src/A.java", Side.NEW, 5, Side.NEW, 5, false);
+    Anchor range = new Anchor("src/A.java", Side.OLD, 3, Side.NEW, 5, false);
+    String lineThread = "\"path\":\"src/A.java\",\"line\":5,\"side\":\"RIGHT\",";
+    assertEquals(List.of("addPullRequestReview {\"pullRequestId\":\"PR\",\"commitOID\":\"abcdef\",\"event\":\"COMMENT\","
+        + "\"threads\":[{" + lineThread + "\"body\":\"Text\"}]}"), comment(line, false, "abcdef"));
+    assertEquals(List.of("addPullRequestReviewThread {" + lineThread
+        + "\"startLine\":3,\"startSide\":\"LEFT\",\"body\":\"Text\",\"pullRequestId\":\"PR\"}"),
+        comment(range, true, "abcdef"));
+    assertEquals(List.of(PullRequestServer.NEW_COMMITS), comment(line, true, "older"));
+    assertEquals("GitHub doesn't accept comments on this line.", change(server -> server.addComment(PULL_REQUEST, "abcdef",
+        new NewComment(line, "src/A.java", "Text", true), LOGIN), state("CLEAN", "abcdef"), null, null, "\"thread\":null").get(1));
+  }
+
+  private static List<String> comment( Anchor anchor, boolean draft, String headCommit ) throws Exception {
+    return change(server -> server.addComment(PULL_REQUEST, headCommit,
+        new NewComment(anchor, "src/A.java", "Text", draft), LOGIN), "CLEAN", null, null);
+  }
+
+  @Test
+  void changesOfComments( ) throws Exception {
+    assertEquals(List.of("addPullRequestReviewThreadReply {\"pullRequestReviewThreadId\":\"T1\",\"body\":\"Text\"}"),
+        change(server -> server.reply(PULL_REQUEST, "T1", "Text", false, LOGIN), "CLEAN", null, null));
+    // Needs a review, otherwise the reply would be visible immediately
+    String reply = "addPullRequestReviewThreadReply {\"pullRequestReviewThreadId\":\"T1\",\"body\":\"Text\",\"pullRequestReviewId\":";
+    assertEquals(List.of("addPullRequestReview {\"pullRequestId\":\"PR\",\"commitOID\":\"abcdef\"}", reply + "\"NEW\"}"),
+        change(server -> server.reply(PULL_REQUEST, "T1", "Text", true, LOGIN), "CLEAN", null, null));
+    assertEquals(List.of(reply + "\"PENDING\"}"),
+        changeWithReview(server -> server.reply(PULL_REQUEST, "T1", "Text", true, LOGIN)));
+    assertEquals(List.of("updatePullRequestReviewComment {\"pullRequestReviewCommentId\":\"C1\",\"body\":\"Text\"}"),
+        change(server -> server.editComment(PULL_REQUEST, "C1", "Text", LOGIN), "CLEAN", null, null));
+    assertEquals(List.of("deletePullRequestReviewComment {\"id\":\"C1\"}"),
+        change(server -> server.deleteComment(PULL_REQUEST, "C1", LOGIN), "CLEAN", null, null));
+    assertEquals(List.of("resolveReviewThread {\"threadId\":\"T1\"}"),
+        change(server -> server.resolve(PULL_REQUEST, "T1", true, LOGIN), "CLEAN", null, null));
+    assertEquals(List.of("unresolveReviewThread {\"threadId\":\"T1\"}"),
+        change(server -> server.resolve(PULL_REQUEST, "T1", false, LOGIN), "CLEAN", null, null));
+  }
+
+  @Test
+  void collectedComments( ) throws Exception {
+    assertEquals(List.of("submitPullRequestReview {\"event\":\"APPROVE\",\"pullRequestReviewId\":\"PENDING\"}"),
+        changeWithReview(server -> server.review(PULL_REQUEST, "abcdef", ReviewAction.APPROVE, "", true, LOGIN)));
+    // Comments can also be sent if there are new commits
+    assertEquals(List.of("submitPullRequestReview {\"event\":\"COMMENT\",\"pullRequestReviewId\":\"PENDING\"}"),
+        changeWithReview(server -> server.review(PULL_REQUEST, "older", ReviewAction.COMMENT, "", true, LOGIN)));
+    assertEquals(List.of("There are no collected comments."), review(ReviewAction.COMMENT, "abcdef"));
+
+    try (FakeServer server = new FakeServer(request -> Response.ok(withReview(DETAILS)
+        .replaceFirst("\"SUBMITTED\"", "\"PENDING\"").replace("\"isOutdated\": false", "\"isOutdated\": true")
+        .replace("\"line\": 12, \"startLine\": 12", "\"line\": null, \"startLine\": null")
+        .replace("\"originalStartLine\": 10", "\"originalStartLine\": 8")
+        .replace("\"startDiffSide\": null", "\"startDiffSide\": \"LEFT\"")))) {
+      PullRequestDetails details = loadDetails(server);
+      assertTrue(details.reviewStarted());
+      assertEquals(1, details.drafts());
+      assertEquals(new Anchor("src/A.java", Side.OLD, 8, Side.NEW, 10, true), details.threads().get(1).anchor());
+      assertEquals("src/A.java:8-10 (outdated)", details.threads().get(1).location());
+    }
+  }
+
+  private static List<String> changeWithReview( Change change ) throws Exception {
+    return change(change, withReview(state("CLEAN", "abcdef")), null, null, "\"thread\":null");
+  }
+
+  private static String withReview( String response ) {
+    return response.replace("\"pendingReviews\": { \"nodes\": [] }",
+        "\"pendingReviews\": { \"nodes\": [ { \"id\": \"PENDING\" } ] }");
   }
 
   @Test
@@ -340,7 +423,7 @@ class GitHubServerTest {
   }
 
   private static List<String> review( ReviewAction action, String headCommit ) throws Exception {
-    return change(server -> server.review(PULL_REQUEST, headCommit, action, "Too long", LOGIN), "CLEAN", null, null);
+    return change(server -> server.review(PULL_REQUEST, headCommit, action, "Too long", false, LOGIN), "CLEAN", null, null);
   }
 
   private static List<String> merge( String mergeState, MergeRequest request ) throws Exception {
@@ -352,16 +435,26 @@ class GitHubServerTest {
    * @return Mutations with their input, followed by the message of the exception.
    */
   private static List<String> change( Change change, String mergeState, String failing, String error ) throws Exception {
+    return change(change, state(mergeState, "abcdef"), failing, error, "\"thread\":{\"id\":\"T\"}");
+  }
+
+  /**
+   * @param state Answer to all queries.
+   * @param thread Created thread as part of the answer.
+   */
+  private static List<String> change( Change change, String state, String failing, String error, String thread )
+    throws Exception {
     List<String> result = new ArrayList<>();
     try (FakeServer server = new FakeServer(request -> {
       JsonObject body = JsonParser.parseString(request.body()).getAsJsonObject();
       String query = body.get("query").getAsString();
       if (!query.startsWith("mutation")) {
-        return Response.ok(state(mergeState, "abcdef"));
+        return Response.ok(state);
       }
       String mutation = query.replaceFirst("(?s).*?\\{ (\\w+).*", "$1");
       result.add(mutation + " " + body.getAsJsonObject("variables").get("input"));
-      return Response.ok(mutation.equals(failing) ? error : "{\"data\":{\"" + mutation + "\":{\"clientMutationId\":null}}}");
+      return Response.ok(mutation.equals(failing) ? error : "{\"data\":{\"" + mutation + "\":{\"clientMutationId\":null,"
+          + thread + ",\"pullRequestReview\":{\"id\":\"NEW\"}}}}");
     })) {
       change.run(new GitHubServer(new JsonClient(), server.uri()));
     }
@@ -375,7 +468,7 @@ class GitHubServerTest {
     return """
         { "data": { "viewer": { "login": "ben" }, "repository": { "pullRequest": {
           "id": "PR", "state": "OPEN", "mergeable": "MERGEABLE", "mergeStateStatus": "%s", "headRefOid": "%s",
-          "headRef": { "id": "REF" }, "latestOpinionatedReviews": { "nodes": [
+          "headRef": { "id": "REF" }, "pendingReviews": { "nodes": [] }, "latestOpinionatedReviews": { "nodes": [
             { "id": "R1", "state": "APPROVED", "author": { "login": "anna" } },
             { "id": "R2", "state": "APPROVED", "author": { "login": "ben" } } ] } } } } }
         """.formatted(mergeState, headCommit);

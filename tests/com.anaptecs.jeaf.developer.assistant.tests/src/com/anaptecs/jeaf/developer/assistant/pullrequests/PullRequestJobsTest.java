@@ -15,8 +15,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
-import org.eclipse.compare.CompareEditorInput;
-import org.eclipse.compare.structuremergeviewer.DiffNode;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IProjectDescription;
@@ -39,6 +37,8 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Text;
+import org.eclipse.swt.widgets.Tree;
+import org.eclipse.swt.widgets.TreeItem;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.ISharedImages;
 import org.eclipse.ui.PlatformUI;
@@ -47,11 +47,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.anaptecs.jeaf.developer.assistant.pullrequests.FakeServer.Request;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.FakeServer.Response;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.BranchDeletion;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeMethod;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeRequest;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MessageType;
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 
 /**
  * Tests the jobs with a project in the workspace.
@@ -70,6 +74,8 @@ class PullRequestJobsTest {
 
   private IProject project;
 
+  private String headCommit;
+
   @BeforeEach
   void createProject( ) throws Exception {
     try (Git server = Git.init().setInitialBranch("main").setDirectory(folder.resolve("server").toFile()).call()) {
@@ -78,7 +84,7 @@ class PullRequestJobsTest {
           .setDirectory(folder.resolve("clone").toFile()).call();
       server.checkout().setCreateBranch(true).setName(PULL_REQUEST.sourceBranch()).call();
       PullRequestBranchTest.commit(server, "project/Hello.java", "class Hello {\n  int a = 2;\n  int b = 3;\n}\n");
-      PullRequestBranchTest.commit(server, "project/docs/Added.txt", "added\n");
+      headCommit = PullRequestBranchTest.commit(server, "project/docs/Added.txt", "added\n").name();
     }
     local = new LocalRepository(clone.getRepository().getDirectory(), clone.getRepository().getWorkTree(), "origin");
     project = ResourcesPlugin.getWorkspace().getRoot().getProject("project");
@@ -118,7 +124,7 @@ class PullRequestJobsTest {
 
   @Test
   void openPullRequest( ) throws Exception {
-    try (FakeServer server = new FakeServer(request -> Response.ok(GitHubServerTest.DETAILS))) {
+    try (FakeServer server = new FakeServer(request -> Response.ok(details()))) {
       open(server, uri -> Optional.of(new ServerLogin("user", "token")));
       IEditorPart editor = waitForEditor();
       CTabFolder tabs = tabs(editor);
@@ -126,8 +132,11 @@ class PullRequestJobsTest {
         assertEquals("#7 Title", editor.getTitle());
         assertEquals(List.of("Overview", "Changes"), Stream.of(tabs.getItems()).map(CTabItem::getText).toList());
         assertEquals(0, tabs.getSelectionIndex());
-        DiffNode changes = (DiffNode) ((CompareEditorInput) editor.getEditorInput()).getCompareResult();
-        assertEquals(2, changes.getChildren().length);
+        Tree files = find(tabs, Tree.class, tree -> true);
+        assertEquals(List.of("project", "project/docs"), Stream.of(files.getItems()).map(TreeItem::getText).toList());
+        assertEquals(List.of("Hello.java (2)"),
+            Stream.of(files.getItem(0).getItems()).map(TreeItem::getText).toList());
+        assertEquals("Hello.java (2)", files.getSelection()[0].getText());
       });
       Browser overview = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
       waitFor(( ) -> overview.getText().contains("<b>Important</b> change"), "Details are not shown");
@@ -141,10 +150,10 @@ class PullRequestJobsTest {
 
   @Test
   void reviewPullRequest( ) throws Exception {
-    AtomicReference<String> headCommit = new AtomicReference<>("abcdef");
+    AtomicReference<String> currentCommit = new AtomicReference<>(headCommit);
     AtomicInteger changes = new AtomicInteger();
     try (FakeServer server = new FakeServer(
-        request -> Response.ok(GitHubServerTest.DETAILS.replace("abcdef", headCommit.get())))) {
+        request -> Response.ok(GitHubServerTest.DETAILS.replace("abcdef", currentCommit.get())))) {
       open(server, uri -> Optional.of(new ServerLogin("user", "token")), changes::incrementAndGet);
       IEditorPart editor = waitForEditor();
       CTabFolder tabs = tabs(editor);
@@ -161,7 +170,7 @@ class PullRequestJobsTest {
       ui(( ) -> assertEquals(List.of("Approve", "Withdraw Review", "Refresh"), enabledActions(tabs)));
 
       // Tab Changes still shows the old commits
-      headCommit.set("123456");
+      currentCommit.set("123456");
       ui(( ) -> click(tabs, "Refresh"));
       waitFor(( ) -> enabledActions(tabs).contains("Refresh"), "Details were not loaded");
       ui(( ) -> assertEquals(List.of("Withdraw Review", "Refresh"), enabledActions(tabs)));
@@ -171,6 +180,117 @@ class PullRequestJobsTest {
       assertEquals(1, changes.get());
       close(editor);
     }
+  }
+
+  @Test
+  void commentLines( ) throws Exception {
+    AtomicReference<String> error = new AtomicReference<>("Not allowed");
+    try (FakeServer server = new FakeServer(request -> Response.ok(!request.body().contains("\"mutation(") ? details()
+        : error.get() != null ? "{\"data\":{},\"errors\":[{\"message\":\"" + error.get() + "\"}]}"
+            : "{\"data\":{\"addPullRequestReviewThread\":{\"thread\":{\"id\":\"T2\"}}}}"))) {
+      open(server, uri -> Optional.of(new ServerLogin("user", "token")));
+      IEditorPart editor = waitForEditor();
+      CTabFolder tabs = tabs(editor);
+      ui(( ) -> tabs.setSelection(1));
+      Browser page = getInUI(( ) -> find(tabs.getItem(1).getControl(), Browser.class, browser -> true));
+      waitFor(page, "document.querySelectorAll('tr.comments .comment').length === 2", "Comments are not shown");
+      assertEquals("|1||2|3|", script(page, "'|' + [...document.querySelectorAll('tr.line')].slice(0, 4)"
+          + ".map(row => row.dataset.new || '').join('|') + '|'"));
+      // Below the commented line
+      assertEquals("2", script(page, "document.querySelector('tr.comments').previousElementSibling.dataset.new"));
+
+      // From the removed to the added line
+      String event = ".dispatchEvent(new MouseEvent('%s', { bubbles: true }))";
+      script(page, "document.querySelector('tr.removed button.add')" + event.formatted("mousedown"));
+      script(page, "document.querySelector('tr.added td.code')" + event.formatted("mouseover"));
+      script(page, "document.querySelector('tr.added td.code')" + event.formatted("mouseup"));
+      assertEquals("2", script(page, "String(document.querySelectorAll('tr.selected').length)"));
+      assertEquals("Comment Now,Add to Review,Cancel", script(page, "[...document.querySelectorAll('.editor button')]"
+          + ".map(button => button.textContent).join()"));
+      assertEquals("true", script(page, "String(document.querySelector('[data-act=draft]').disabled)"));
+      write(page, "50% + \u00fc\n<b>\\");
+      script(page, "document.querySelector('[data-act=draft]').click()");
+      waitFor(page, "document.querySelector('.editor .problem').textContent === 'Not allowed'", "Error is not shown");
+      JsonObject input = JsonParser.parseString(server.requests.stream().map(Request::body)
+          .filter(body -> body.contains("\"mutation(")).findFirst().orElseThrow()).getAsJsonObject()
+          .getAsJsonObject("variables").getAsJsonObject("input");
+      input.remove("pullRequestId");
+      assertEquals(JsonParser.parseString("""
+          { "path": "project/Hello.java", "line": 2, "side": "RIGHT", "startLine": 2, "startSide": "LEFT",
+            "body": "50% + \u00fc\\n<b>\\\\" }
+          """), input);
+
+      // Text is kept while another file is shown
+      select(tabs, 1);
+      waitFor(page, "document.querySelector('header').textContent.includes('Added.txt')", "File is not shown");
+      assertEquals("0", script(page, "String(document.querySelectorAll('.editor').length)"));
+      select(tabs, 0);
+      waitFor(page, "document.querySelector('.editor textarea')?.value === '50% + \u00fc\\n<b>\\\\'", "Text is missing");
+      assertEquals("2", script(page, "String(document.querySelectorAll('tr.selected').length)"));
+
+      error.set(null);
+      script(page, "document.querySelector('[data-act=draft]').click()");
+      waitFor(page, "!document.querySelector('.editor')", "Editor was not closed");
+
+      // Own comment
+      script(page, "document.querySelector('.comment [data-act=edit]').click()");
+      assertEquals("Why?", script(page, "document.querySelector('.editor textarea').value"));
+      close(editor);
+    }
+  }
+
+  @Test
+  void pagesOfOthersCantCallEclipse( ) throws Exception {
+    String link = "<a id=\\\"evil\\\" data-act=\\\"delete\\\" href=\\\"jda:guess:%7B%22action%22:%22delete%22%7D\\\">x</a>"
+        + "<img src=x onerror=\\\"document.title='evil'\\\">";
+    try (FakeServer server = new FakeServer(
+        request -> Response.ok(details().replace("<p>Why?</p>", link)))) {
+      open(server, uri -> Optional.of(new ServerLogin("user", "token")));
+      IEditorPart editor = waitForEditor();
+      CTabFolder tabs = tabs(editor);
+      ui(( ) -> tabs.setSelection(1));
+      Browser page = getInUI(( ) -> find(tabs.getItem(1).getControl(), Browser.class, browser -> true));
+      waitFor(page, "document.getElementById('evil')", "Comment is not shown");
+      int requests = server.requests.size();
+      script(page, "document.getElementById('evil').click()");
+      Thread.sleep(500);
+      assertEquals("", script(page, "document.title"));
+      assertEquals(requests, server.requests.size());
+      close(editor);
+    }
+  }
+
+  private static void select( CTabFolder tabs, int folder ) {
+    ui(( ) -> {
+      Tree files = find(tabs, Tree.class, tree -> true);
+      TreeItem item = files.getItem(folder).getItem(0);
+      files.setSelection(item);
+      Event event = new Event();
+      event.item = item;
+      files.notifyListeners(SWT.Selection, event);
+    });
+  }
+
+  private static void write( Browser page, String text ) throws Exception {
+    script(page, "(text => { text.value = " + new Gson().toJson(text)
+        + "; text.dispatchEvent(new Event('input')); })(document.querySelector('.editor textarea'))");
+  }
+
+  private static String script( Browser page, String expression ) throws Exception {
+    return (String) getInUI(( ) -> page.evaluate("const result = " + expression
+        + "; return result === undefined || result === null ? null : String(result);"));
+  }
+
+  private static void waitFor( Browser page, String condition, String message ) throws Exception {
+    waitFor(( ) -> "true".equals(page.evaluate("return String(Boolean(" + condition + "));")), message);
+  }
+
+  /**
+   * Details that match the commits of the test.
+   */
+  private String details( ) {
+    return GitHubServerTest.DETAILS.replace("abcdef", headCommit).replace("src/A.java", "project/Hello.java")
+        .replace("\"line\": 12, \"startLine\": 12", "\"line\": 2, \"startLine\": 2");
   }
 
   @Test
@@ -228,13 +348,19 @@ class PullRequestJobsTest {
   }
 
   private static void click( CTabFolder tabs, String action ) {
-    find(tabs.getItem(0).getControl(), Button.class, button -> action.equals(button.getText()))
+    find(buttons(tabs), Button.class, button -> action.equals(button.getText()))
         .notifyListeners(SWT.Selection, new Event());
   }
 
+  /**
+   * Buttons are shown above the tabs.
+   */
+  private static Composite buttons( CTabFolder tabs ) {
+    return find(tabs.getParent(), PullRequestButtons.class, buttons -> true);
+  }
+
   private static List<String> enabledActions( CTabFolder tabs ) {
-    Composite buttons = find(tabs.getItem(0).getControl(), Button.class, button -> true).getParent();
-    return Stream.of(buttons.getChildren()).filter(Control::getEnabled).map(button -> ((Button) button).getText())
+    return Stream.of(buttons(tabs).getChildren()).filter(Control::getEnabled).map(button -> ((Button) button).getText())
         .toList();
   }
 
@@ -250,7 +376,7 @@ class PullRequestJobsTest {
             find(tabs, Text.class, Text::getVisible).getText());
         assertEquals(List.of("Refresh"), enabledActions(tabs));
         assertEquals("Unable to load the changes: No login stored in EGit for https://github.com.",
-            ((Text) tabs.getItem(1).getControl()).getText());
+            find(tabs.getItem(1).getControl(), Text.class, text -> true).getText());
       });
       close(editor);
     }

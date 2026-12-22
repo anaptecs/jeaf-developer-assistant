@@ -10,6 +10,7 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Anchor;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Check;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CheckState;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Comment;
@@ -19,6 +20,7 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mer
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mergeability;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Reviewer;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Side;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestPage.Colors;
 
 class PullRequestPageTest {
@@ -33,8 +35,9 @@ class PullRequestPageTest {
         List.of(new Reviewer(TAG, ReviewStatus.APPROVED)), null, new Mergeability(MergeState.BLOCKED, List.of(TAG)), null,
         List.of(new Check(TAG, CheckState.FAILED, "https://ci.example.org/?a=1&b=\"" + TAG),
             new Check("script", CheckState.FAILED, "javascript:alert(1)")),
-        List.of(new CommentThread(TAG, true, List.of(new Comment(TAG, Instant.EPOCH, "<p>Comment</p>")))),
-        List.of(new Commit(TAG, TAG, TAG, Instant.EPOCH, "")), List.of(TAG)));
+        List.of(new CommentThread(TAG, new Anchor(TAG, Side.NEW, 1, Side.NEW, 1, false), true,
+            List.of(new Comment(TAG, TAG, true, false, Instant.EPOCH, "<p>Comment</p>", TAG)))),
+        List.of(new Commit(TAG, TAG, TAG, Instant.EPOCH, "")), false, List.of(TAG)));
     assertFalse(html.contains("<x"), html);
     assertFalse(html.contains("javascript:"), html);
     assertTrue(html.contains("<a href=\"https://ci.example.org/?a=1&amp;b=&quot;&lt;x &quot;&#39;&amp;&gt;\">"), html);
@@ -49,7 +52,7 @@ class PullRequestPageTest {
   void linksAreNotOpenedInNewWindows( ) {
     String html = create(new PullRequestDetails(Instant.EPOCH,
         "<a target=\"_blank\" rel=\"x\" href=\"https://a.org\">A</a> <code>target=\"_blank\"</code>", "abc", List.of(), null,
-        new Mergeability(MergeState.MERGEABLE, List.of()), null, List.of(), List.of(), List.of(), List.of()));
+        new Mergeability(MergeState.MERGEABLE, List.of()), null, List.of(), List.of(), List.of(), false, List.of()));
     assertTrue(html.contains("<a rel=\"x\" href=\"https://a.org\">A</a> <code>target=\"_blank\"</code>"), html);
   }
 
@@ -57,7 +60,7 @@ class PullRequestPageTest {
   void noMergeWarnings( ) {
     assertEquals(List.of(), new PullRequestDetails(Instant.EPOCH, "", "abc",
         List.of(new Reviewer("anna", ReviewStatus.APPROVED), new Reviewer("ben", ReviewStatus.PENDING)), null,
-        new Mergeability(MergeState.MERGEABLE, List.of()), null, List.of(), List.of(), List.of(), List.of())
+        new Mergeability(MergeState.MERGEABLE, List.of()), null, List.of(), List.of(), List.of(), false, List.of())
             .mergeWarnings());
   }
 

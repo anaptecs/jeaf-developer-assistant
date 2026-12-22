@@ -32,7 +32,7 @@ final class PullRequestPage {
   /**
    * Descriptions and comments are written by others: no scripts, frames and forms.
    */
-  private static final String CONTENT_SECURITY_POLICY =
+  static final String CONTENT_SECURITY_POLICY =
       "default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; form-action 'none'";
 
   // Borders and backgrounds are transparent, so that they fit to light and dark themes
@@ -87,7 +87,7 @@ final class PullRequestPage {
     page.html.append("<!DOCTYPE html><html><head><meta charset=\"utf-8\">")
         .append("<meta http-equiv=\"Content-Security-Policy\" content=\"").append(CONTENT_SECURITY_POLICY)
         .append("\"><base href=\"").append(escape(pullRequest.webURL())).append("\"><style>")
-        .append(STYLE.formatted(colors.background(), colors.foreground(), colors.link()))
+        .append(style(colors))
         .append("</style></head><body>");
     page.addHeader(pullRequest, details);
     if (newCommits) {
@@ -194,8 +194,7 @@ final class PullRequestPage {
   }
 
   private void addText( String text ) {
-    // All links are opened in the external browser and not in a new window
-    html.append("<div class=\"text\">").append(LINK_TARGET.matcher(text).replaceAll("$1")).append("</div>");
+    html.append("<div class=\"text\">").append(withoutTargets(text)).append("</div>");
   }
 
   private void addRow( String... cells ) {
@@ -215,11 +214,22 @@ final class PullRequestPage {
     return WebLinks.isSupported(url) ? "<a href=\"" + escape(url) + "\">" + escape(text) + "</a>" : escape(text);
   }
 
-  private static String date( Instant date ) {
+  static String style( Colors colors ) {
+    return STYLE.formatted(colors.background(), colors.foreground(), colors.link());
+  }
+
+  /**
+   * All links are opened in the browser of the user and not in a new window.
+   */
+  static String withoutTargets( String text ) {
+    return LINK_TARGET.matcher(text).replaceAll("$1");
+  }
+
+  static String date( Instant date ) {
     return escape(DATE.format(date));
   }
 
-  private static String escape( String text ) {
+  static String escape( String text ) {
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
         .replace("'", "&#39;");
   }

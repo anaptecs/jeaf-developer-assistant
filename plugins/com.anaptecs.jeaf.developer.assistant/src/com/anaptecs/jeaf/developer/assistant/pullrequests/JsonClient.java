@@ -47,6 +47,10 @@ final class JsonClient {
         .PUT(BodyPublishers.ofString(body.toString())), authorization);
   }
 
+  JsonObject delete( URI uri, String authorization ) throws IOException, InterruptedException {
+    return send(uri, HttpRequest.newBuilder().DELETE(), authorization);
+  }
+
   JsonObject delete( URI uri, String authorization, JsonObject body ) throws IOException, InterruptedException {
     return send(uri, HttpRequest.newBuilder().header("Content-Type", "application/json")
         .method("DELETE", BodyPublishers.ofString(body.toString())), authorization);

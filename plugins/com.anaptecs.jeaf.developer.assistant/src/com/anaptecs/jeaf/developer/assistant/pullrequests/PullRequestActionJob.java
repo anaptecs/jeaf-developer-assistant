@@ -1,7 +1,6 @@
 package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
 import java.io.IOException;
-import java.util.function.Consumer;
 
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
@@ -17,26 +16,31 @@ final class PullRequestActionJob extends Job {
     void run( ) throws IOException, InterruptedException;
   }
 
+  interface Result {
+    /**
+     * @param error Error message or <code>null</code> if the change was successful.
+     */
+    void accept( Loaded<PullRequestDetails> details, String error );
+  }
+
   private final PullRequest pullRequest;
 
   private final PullRequestLoader loader;
 
   private final Action action;
 
-  private final Consumer<Loaded<PullRequestDetails>> result;
+  private final Result result;
 
   /**
    * @param result Receives the new details in the UI thread.
    */
   PullRequestActionJob( String name, PullRequest pullRequest, PullRequestLoader loader, Action action,
-      Consumer<Loaded<PullRequestDetails>> result ) {
+      Result result ) {
     super(name);
     this.pullRequest = pullRequest;
     this.loader = loader;
     this.action = action;
     this.result = result;
-    // Shows progress and errors in a dialog
-    setUser(true);
   }
 
   @Override
@@ -53,8 +57,10 @@ final class PullRequestActionJob extends Job {
     catch (InterruptedException e) {
       status = Status.CANCEL_STATUS;
     }
+    String error = status.isOK() ? null : status.getMessage();
     Loaded<PullRequestDetails> details = Loaded.of(( ) -> loader.loadDetails(pullRequest));
-    PlatformUI.getWorkbench().getDisplay().asyncExec(( ) -> result.accept(details));
-    return status;
+    PlatformUI.getWorkbench().getDisplay().asyncExec(( ) -> result.accept(details, error));
+    // Without a dialog, the error is shown by the receiver of the result
+    return isUser() ? status : Status.OK_STATUS;
   }
 }
