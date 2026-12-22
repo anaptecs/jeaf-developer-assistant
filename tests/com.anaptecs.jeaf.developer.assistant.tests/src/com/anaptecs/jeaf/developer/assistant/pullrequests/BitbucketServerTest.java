@@ -2,6 +2,7 @@ package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -73,7 +74,9 @@ class BitbucketServerTest {
   void missingBuilds( ) throws Exception {
     try (FakeServer server = new FakeServer(
         request -> "POST".equals(request.method()) ? new Response(403, "") : answer(request))) {
-      assertEquals(2, load(server, "jobs").size());
+      List<PullRequest> pullRequests = load(server, "jobs");
+      assertEquals(2, pullRequests.size());
+      assertNull(pullRequests.get(0).summary().checks());
       assertEquals(List.of("Builds are missing: Server answered with HTTP 403."), problems);
     }
   }

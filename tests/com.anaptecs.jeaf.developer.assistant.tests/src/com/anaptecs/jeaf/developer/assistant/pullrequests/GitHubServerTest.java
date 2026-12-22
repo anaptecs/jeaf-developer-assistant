@@ -2,6 +2,7 @@ package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -10,6 +11,7 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -145,6 +147,7 @@ class GitHubServerTest {
       List<PullRequest> pullRequests = load(server, "b");
       assertEquals(26, pullRequests.size());
       assertEquals(5, pullRequests.get(1).summary().comments());
+      assertEquals(1, pullRequests.stream().filter(pullRequest -> pullRequest.summary().checks() != null).count());
       assertEquals(List.of("Some labels, reviews, builds or comments are missing: Server answered with HTTP 502."),
           problems);
     }
@@ -158,6 +161,21 @@ class GitHubServerTest {
             : "{\"data\":{\"r0\":" + repository(null, pullRequest("b", 2, false, "\"author\":null")) + "}}"))) {
       assertEquals(List.of("anna"), load(server, "b").get(0).summary().approvedBy());
       assertEquals(List.of("Some labels, reviews, builds or comments are missing: Resource not accessible"), problems);
+    }
+  }
+
+  @Test
+  void pullRequestsWithoutBuilds( ) throws Exception {
+    AtomicReference<String> summaries = new AtomicReference<>("{ \"data\": { \"nodes\": [ { \"id\": \"b2\","
+        + " \"labels\": { \"nodes\": [] }, \"latestOpinionatedReviews\": { \"nodes\": [] }, \"totalCommentsCount\": 0,"
+        + " \"commits\": { \"nodes\": [ { \"commit\": { \"statusCheckRollup\": null } } ] } } ] } }");
+    try (FakeServer server = new FakeServer(request -> Response.ok(request.body().contains("nodes(ids") ? summaries.get()
+        : request.body().contains("review-requested") ? NO_REVIEWS
+            : "{\"data\":{\"r0\":" + repository(null, pullRequest("b", 2, false, "\"author\":null")) + "}}"))) {
+      assertEquals(new Checks(0, 0, 0), load(server, "b").get(0).summary().checks());
+      // Builds may be missing because of the error
+      summaries.updateAndGet(json -> json.replaceFirst("\\{", "{ \"errors\": [ { \"message\": \"No access\" } ],"));
+      assertNull(load(server, "b").get(0).summary().checks());
     }
   }
 

@@ -48,7 +48,7 @@ final class PullRequestLabelProvider extends OwnerDrawLabelProvider {
 
   private static final RGB PLACEHOLDER = new RGB(0x8c, 0x95, 0x9f);
 
-  private record Status(String text, RGB color) {
+  record Status(String text, RGB color) {
   }
 
   /**
@@ -235,10 +235,13 @@ final class PullRequestLabelProvider extends OwnerDrawLabelProvider {
     return comments == 0 ? null : new Status(comments + (comments == 1 ? " comment" : " comments"), null);
   }
 
-  private static Status checks( PullRequest pullRequest ) {
+  static Status checks( PullRequest pullRequest ) {
     Checks checks = pullRequest.summary().checks();
-    if (checks.total() == 0) {
+    if (checks == null) {
       return null;
+    }
+    if (checks.total() == 0) {
+      return new Status("No builds", null);
     }
     String result = checks.successful() + "/" + checks.total();
     return checks.failed() > 0 ? new Status("✗ " + result, BAD)
@@ -333,9 +336,9 @@ final class PullRequestLabelProvider extends OwnerDrawLabelProvider {
     if (!summary.changesRequestedBy().isEmpty()) {
       lines.add("Changes requested by " + String.join(", ", summary.changesRequestedBy()));
     }
-    if (checks.total() > 0) {
-      lines.add("Builds: " + checks.successful() + " successful, " + checks.failed() + " failed, " + checks.running()
-          + " running");
+    if (checks != null) {
+      lines.add(checks.total() == 0 ? "No builds" : "Builds: " + checks.successful() + " successful, " + checks.failed()
+          + " failed, " + checks.running() + " running");
     }
     return String.join("\n", lines);
   }

@@ -115,7 +115,7 @@ final class BitbucketServer implements PullRequestServer {
   }
 
   /**
-   * @return Results by commit, commits without builds are missing.
+   * @return Results by commit, commits are missing if their builds could not be loaded.
    */
   private Map<String, Checks> loadChecks( List<String> commits, ServerLogin login, Consumer<String> problems )
     throws InterruptedException {
@@ -126,6 +126,8 @@ final class BitbucketServer implements PullRequestServer {
         commits.subList(i, Math.min(i + COMMITS_PER_REQUEST, commits.size())).forEach(part::add);
         JsonObject response =
             client.post(URI.create(server + BUILD_STATUS_API + "commits/stats"), login.asBasic(), part);
+        // Commits without builds are not part of the response
+        part.forEach(commit -> checks.put(commit.getAsString(), new Checks(0, 0, 0)));
         response.entrySet().forEach(entry -> checks.put(entry.getKey(), toChecks(entry.getValue().getAsJsonObject())));
       }
     }
@@ -695,7 +697,7 @@ final class BitbucketServer implements PullRequestServer {
     int comments = pullRequest.get("properties") instanceof JsonObject properties ? count(properties, "commentCount") : 0;
     PullRequestSummary summary = new PullRequestSummary(List.of(), reviewers(pullRequest, ReviewStatus.APPROVED),
         reviewers(pullRequest, ReviewStatus.CHANGES_REQUESTED),
-        checks.getOrDefault(lastCommit(pullRequest), PullRequestSummary.EMPTY.checks()), comments);
+        checks.get(lastCommit(pullRequest)), comments);
     return new PullRequest(repository, pullRequest.get("id").getAsInt(), pullRequest.get("title").getAsString(),
         displayName(author),
         pullRequest.getAsJsonObject("fromRef").get("displayId").getAsString(),

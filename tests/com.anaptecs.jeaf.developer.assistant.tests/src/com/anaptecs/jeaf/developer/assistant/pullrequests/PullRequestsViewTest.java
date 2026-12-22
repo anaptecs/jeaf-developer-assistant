@@ -2,6 +2,7 @@ package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
@@ -86,6 +87,21 @@ class PullRequestsViewTest {
   }
 
   @Test
+  void builds( ) throws Exception {
+    assertEquals("✗ 3/4", PullRequestLabelProvider.checks(pullRequest(new Checks(3, 1, 0))).text());
+    assertEquals("● 3/4", PullRequestLabelProvider.checks(pullRequest(new Checks(3, 0, 1))).text());
+    assertEquals("✓ 3/3", PullRequestLabelProvider.checks(pullRequest(new Checks(3, 0, 0))).text());
+    assertEquals("No builds", PullRequestLabelProvider.checks(pullRequest(new Checks(0, 0, 0))).text());
+    // Builds could not be loaded
+    assertNull(PullRequestLabelProvider.checks(pullRequest(null)));
+    ui(( ) -> {
+      PullRequestLabelProvider labelProvider = new PullRequestLabelProvider(table(0), null);
+      assertTrue(labelProvider.getToolTipText(pullRequest(new Checks(0, 0, 0))).endsWith("\nNo builds"));
+      assertFalse(labelProvider.getToolTipText(pullRequest(null)).toLowerCase().contains("builds"));
+    });
+  }
+
+  @Test
   void problems( ) throws Exception {
     ui(( ) -> {
       view.show(new LoadResult(List.of(pullRequest(1, false, false, false)),
@@ -108,15 +124,24 @@ class PullRequestsViewTest {
         new RemoteRepository(ServerType.GITHUB, server, "anaptecs", "b"), List.of()), Set.of());
   }
 
+  private static PullRequest pullRequest( Checks checks ) {
+    return pullRequest(1, false, false, false, checks);
+  }
+
   private static PullRequest pullRequest( int number, boolean draft, boolean createdByMe,
       boolean waitingForMyReview ) {
+    return pullRequest(number, draft, createdByMe, waitingForMyReview, new Checks(3, 1, 0));
+  }
+
+  private static PullRequest pullRequest( int number, boolean draft, boolean createdByMe, boolean waitingForMyReview,
+      Checks checks ) {
     RemoteRepository repository =
         new RemoteRepository(ServerType.GITHUB, URI.create("https://github.com"), "anaptecs", "jeaf-generator");
     return new PullRequest(repository, number, "Title " + number, "jane", "feature/x", "main",
         Instant.parse("2026-12-20T10:15:00Z"), draft, false, "https://github.com/anaptecs/jeaf-generator/pull/" + number,
         createdByMe, waitingForMyReview, Instant.parse("2026-12-19T10:15:00Z"), "",
         new PullRequestSummary(List.of(new Label("bug", "d73a4a")), List.of("Anna", "Carl"), List.of("Ben"),
-            new Checks(3, 1, 0), 2));
+            checks, 2));
   }
 
   private List<String> titles( int tab ) {

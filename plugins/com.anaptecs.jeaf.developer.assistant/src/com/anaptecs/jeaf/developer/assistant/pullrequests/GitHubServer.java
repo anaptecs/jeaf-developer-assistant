@@ -262,10 +262,11 @@ final class GitHubServer implements PullRequestServer {
     for (Future<JsonObject> future : executor.invokeAll(requests)) {
       try {
         JsonObject response = get(future);
+        boolean incomplete = response.get("errors") instanceof JsonArray;
         for (JsonObject node : nodes(response, "data", new HashSet<>())) {
-          summaries.put(JsonClient.text(node, "id"), toSummary(node));
+          summaries.put(JsonClient.text(node, "id"), toSummary(node, incomplete));
         }
-        if (response.get("errors") instanceof JsonArray) {
+        if (incomplete) {
           errors.add(errorMessage(response, null));
         }
       }
@@ -279,7 +280,10 @@ final class GitHubServer implements PullRequestServer {
     return summaries;
   }
 
-  private static PullRequestSummary toSummary( JsonObject pullRequest ) {
+  /**
+   * @param incomplete <code>true</code> if parts of the response may be missing.
+   */
+  private static PullRequestSummary toSummary( JsonObject pullRequest, boolean incomplete ) {
     Set<String> ignored = new HashSet<>();
     List<Label> labels = nodes(pullRequest, "labels", ignored).stream()
         .map(label -> new Label(JsonClient.text(label, "name"), JsonClient.text(label, "color"))).toList();
@@ -306,8 +310,9 @@ final class GitHubServer implements PullRequestServer {
         }
       }
     }
+    Checks checks = new Checks(successful, failed, running);
     return new PullRequestSummary(labels, reviews.getOrDefault(ReviewStatus.APPROVED, List.of()),
-        reviews.getOrDefault(ReviewStatus.CHANGES_REQUESTED, List.of()), new Checks(successful, failed, running),
+        reviews.getOrDefault(ReviewStatus.CHANGES_REQUESTED, List.of()), incomplete && checks.total() == 0 ? null : checks,
         pullRequest.get("totalCommentsCount").getAsInt());
   }
 
