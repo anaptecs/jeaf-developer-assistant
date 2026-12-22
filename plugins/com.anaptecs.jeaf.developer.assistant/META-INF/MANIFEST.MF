@@ -4,6 +4,7 @@ Bundle-SymbolicName: com.anaptecs.jeaf.developer.assistant;singleton:=true
 Bundle-Version: 1.0.0.qualifier
 Bundle-Name: JEAF Developer Assistant
 Bundle-Vendor: anaptecs GmbH
+Bundle-License: Apache-2.0;link="https://www.apache.org/licenses/LICENSE-2.0"
 Require-Bundle: org.eclipse.ui,
  org.eclipse.core.runtime,
  org.eclipse.core.resources,

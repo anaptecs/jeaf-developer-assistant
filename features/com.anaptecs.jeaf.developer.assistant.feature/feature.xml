@@ -9,6 +9,10 @@
       Collection of tools that improve productivity when working with Eclipse: view with the open pull requests of all projects in the workspace (GitHub and Bitbucket Data Center), no App Nap on macOS.
    </description>
 
+   <license url="https://www.apache.org/licenses/LICENSE-2.0">
+      Apache License, Version 2.0
+   </license>
+
    <plugin
          id="com.anaptecs.jeaf.developer.assistant"
          version="0.0.0"/>

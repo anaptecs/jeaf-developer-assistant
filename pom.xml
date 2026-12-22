@@ -9,6 +9,13 @@
 	<name>JEAF Developer Assistant Project</name>
 	<description>Collection of tools that improve productivity when working with Eclipse.</description>
 
+	<licenses>
+		<license>
+			<name>Apache License, Version 2.0</name>
+			<url>https://www.apache.org/licenses/LICENSE-2.0</url>
+		</license>
+	</licenses>
+
 	<modules>
 		<module>plugins/com.anaptecs.jeaf.developer.assistant</module>
 		<module>tests/com.anaptecs.jeaf.developer.assistant.tests</module>

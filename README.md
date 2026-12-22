@@ -15,3 +15,7 @@ Collection of tools that improve productivity when working with Eclipse.
 
 - **Build:** `mvn clean verify`
 - **Install:** *Help → Install New Software... → Add... → Local...*, select `site/target/repository`
+
+## License
+
+[Apache License 2.0](LICENSE)
