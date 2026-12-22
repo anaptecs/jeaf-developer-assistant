@@ -1,0 +1,61 @@
+package com.anaptecs.jeaf.developer.assistant.pullrequests;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.net.URI;
+import java.time.Instant;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Check;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CheckState;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Comment;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CommentThread;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Commit;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.MergeState;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mergeability;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Reviewer;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestPage.Colors;
+
+class PullRequestPageTest {
+  /**
+   * Must never be part of the page.
+   */
+  private static final String TAG = "<x \"'&>";
+
+  @Test
+  void valuesAreEscaped( ) {
+    String html = create(new PullRequestDetails(Instant.EPOCH, "<p>Text</p>",
+        List.of(new Reviewer(TAG, ReviewStatus.APPROVED)), new Mergeability(MergeState.BLOCKED, List.of(TAG)),
+        List.of(new Check(TAG, CheckState.FAILED, "https://ci.example.org/?a=1&b=\"" + TAG),
+            new Check("script", CheckState.FAILED, "javascript:alert(1)")),
+        List.of(new CommentThread(TAG, true, List.of(new Comment(TAG, Instant.EPOCH, "<p>Comment</p>")))),
+        List.of(new Commit(TAG, TAG, TAG, Instant.EPOCH, "")), List.of(TAG)));
+    assertFalse(html.contains("<x"), html);
+    assertFalse(html.contains("javascript:"), html);
+    assertTrue(html.contains("<a href=\"https://ci.example.org/?a=1&amp;b=&quot;&lt;x &quot;&#39;&amp;&gt;\">"), html);
+    // Texts are already HTML
+    assertTrue(html.contains("<p>Text</p>"));
+    assertTrue(html.contains("<p>Comment</p>"));
+    assertTrue(html.contains("default-src 'none'"));
+    assertTrue(html.contains("body { background: #ffffff; color: #000000;"));
+  }
+
+  @Test
+  void linksAreNotOpenedInNewWindows( ) {
+    String html = create(new PullRequestDetails(Instant.EPOCH,
+        "<a target=\"_blank\" rel=\"x\" href=\"https://a.org\">A</a> <code>target=\"_blank\"</code>", List.of(),
+        new Mergeability(MergeState.MERGEABLE, List.of()), List.of(), List.of(), List.of(), List.of()));
+    assertTrue(html.contains("<a rel=\"x\" href=\"https://a.org\">A</a> <code>target=\"_blank\"</code>"), html);
+  }
+
+  private static String create( PullRequestDetails details ) {
+    return PullRequestPage.create(new PullRequest(
+        new RemoteRepository(ServerType.GITHUB, URI.create("https://github.com"), TAG, TAG), 7, TAG, TAG, TAG, TAG,
+        Instant.EPOCH, true, false, "https://github.com/a/b/pull/7", false, false), details,
+        new Colors("#ffffff", "#000000", "#0000ff"));
+  }
+}

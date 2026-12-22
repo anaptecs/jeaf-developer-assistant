@@ -3,7 +3,8 @@
 Collection of tools that improve productivity when working with Eclipse.
 
 - **Pull Requests:** view with the open pull requests of all projects in the workspace, from GitHub and Bitbucket Data Center.
-  Double-click opens a pull request in the browser. The context menu also shows its changes in the compare editor and checks out its branch.
+  Double-click opens a pull request in the browser. The context menu also opens it in Eclipse and checks out its branch.
+  The editor in Eclipse shows description, merge status, reviewers, builds, comments and commits on tab *Overview* and the changed files on tab *Changes*.
   Open it with *Window → Show View → Other... → JEAF → Pull Requests*.
   The logins stored in EGit are used. For GitHub this has to be a token that is allowed to read pull requests.
 - **App Nap (macOS only):** App Nap is switched off while Eclipse is running, so that Eclipse is not throttled in the background.
@@ -14,3 +15,7 @@ Collection of tools that improve productivity when working with Eclipse.
 
 - **Build:** `mvn clean verify`
 - **Install:** *Help → Install New Software... → Add... → Local...*, select `site/target/repository`
+
+## License
+
+[Apache License 2.0](LICENSE)

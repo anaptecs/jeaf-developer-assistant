@@ -81,11 +81,7 @@ final class PullRequestBranch {
       // Logins for SSH are provided by EGit
       if ("https".equals(uri.getScheme()) || "http".equals(uri.getScheme())) {
         URI server = pullRequest.repository().server();
-        Optional<ServerLogin> login = logins.find(server);
-        if (login.isEmpty()) {
-          throw new IOException("No login stored in EGit for " + server + ".");
-        }
-        fetch.setCredentialsProvider(new ServerCredentials(server, login.get()));
+        fetch.setCredentialsProvider(new ServerCredentials(server, logins.get(server)));
       }
       fetch.call();
     }

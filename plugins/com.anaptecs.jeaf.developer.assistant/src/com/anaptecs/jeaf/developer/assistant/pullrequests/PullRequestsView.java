@@ -1,7 +1,6 @@
 package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
 import java.io.IOException;
-import java.net.URI;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -12,7 +11,6 @@ import java.util.stream.Stream;
 
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.ResourcesPlugin;
-import org.eclipse.core.runtime.ILog;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
@@ -21,7 +19,6 @@ import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.IAction;
 import org.eclipse.jface.action.IToolBarManager;
 import org.eclipse.jface.action.MenuManager;
-import org.eclipse.jface.dialogs.ErrorDialog;
 import org.eclipse.jface.layout.GridDataFactory;
 import org.eclipse.jface.layout.GridLayoutFactory;
 import org.eclipse.jface.layout.TableColumnLayout;
@@ -39,7 +36,6 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Text;
-import org.eclipse.ui.PartInitException;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.dialogs.ElementListSelectionDialog;
 import org.eclipse.ui.ide.IDE;
@@ -65,6 +61,8 @@ public class PullRequestsView extends ViewPart {
   private static final DateTimeFormatter LOADED = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT);
 
   private final Logins logins = new EGitLogins();
+
+  private final PullRequestLoader loader = new PullRequestLoader(logins, GitHubServer.API);
 
   private Text problems;
 
@@ -116,7 +114,7 @@ public class PullRequestsView extends ViewPart {
         return isShown((PullRequest) element);
       }
     });
-    table.addDoubleClickListener(event -> open(selectedPullRequest()));
+    table.addDoubleClickListener(event -> openInBrowser(selectedPullRequest()));
   }
 
   private void addColumn( TableColumnLayout layout, String title, int weight, Function<PullRequest, String> text ) {
@@ -155,8 +153,8 @@ public class PullRequestsView extends ViewPart {
     menu.addMenuListener(manager -> {
       PullRequest pullRequest = selectedPullRequest();
       if (pullRequest != null) {
-        manager.add(createAction("Open in Browser", ( ) -> open(pullRequest)));
-        manager.add(createAction("Show Changes", ( ) -> showChanges(pullRequest)));
+        manager.add(createAction("Open in Browser", ( ) -> openInBrowser(pullRequest)));
+        manager.add(createAction("Open in Eclipse", ( ) -> openInEclipse(pullRequest)));
         manager.add(createAction("Check Out Branch", ( ) -> checkOut(pullRequest)));
       }
     });
@@ -176,9 +174,9 @@ public class PullRequestsView extends ViewPart {
     return (PullRequest) table.getStructuredSelection().getFirstElement();
   }
 
-  private void showChanges( PullRequest pullRequest ) {
+  private void openInEclipse( PullRequest pullRequest ) {
     // Work tree is not changed, so any clone can be used
-    new ShowChangesJob(pullRequest, clones(pullRequest).get(0), logins).schedule();
+    new OpenPullRequestJob(pullRequest, clones(pullRequest).get(0), logins, loader).schedule();
   }
 
   private void checkOut( PullRequest pullRequest ) {
@@ -272,16 +270,8 @@ public class PullRequestsView extends ViewPart {
     }
   }
 
-  private void open( PullRequest pullRequest ) {
-    try {
-      PlatformUI.getWorkbench().getBrowserSupport().getExternalBrowser()
-          .openURL(URI.create(pullRequest.webURL()).toURL());
-    }
-    catch (PartInitException | IOException e) {
-      IStatus status = new Status(IStatus.ERROR, PLUGIN_ID, e.getMessage(), e);
-      ILog.of(PullRequestsView.class).log(status);
-      ErrorDialog.openError(getSite().getShell(), "Pull Requests", "Unable to open the pull request.", status);
-    }
+  private void openInBrowser( PullRequest pullRequest ) {
+    WebLinks.open(pullRequest.webURL(), getSite().getShell());
   }
 
   @Override
@@ -306,9 +296,8 @@ public class PullRequestsView extends ViewPart {
     protected IStatus run( IProgressMonitor monitor ) {
       LoadResult loadResult;
       try {
-        loadResult = new PullRequestLoader(logins, GitHubServer.API)
-            .load(WorkspaceRepositories.find(
-                openProjects().stream().map(project -> project.getLocation().toFile()).toList()), monitor);
+        loadResult = loader.load(WorkspaceRepositories.find(
+            openProjects().stream().map(project -> project.getLocation().toFile()).toList()), monitor);
       }
       catch (IOException e) {
         loadResult = new LoadResult(List.of(), List.of(e.getMessage()), WorkspaceRepositories.EMPTY);

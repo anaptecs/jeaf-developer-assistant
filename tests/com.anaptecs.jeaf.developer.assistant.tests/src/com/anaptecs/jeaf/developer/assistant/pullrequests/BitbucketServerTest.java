@@ -14,6 +14,15 @@ import org.junit.jupiter.api.Test;
 
 import com.anaptecs.jeaf.developer.assistant.pullrequests.FakeServer.Request;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.FakeServer.Response;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Check;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CheckState;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Comment;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CommentThread;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Commit;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.MergeState;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mergeability;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Reviewer;
 
 class BitbucketServerTest {
   private static final ServerLogin LOGIN = new ServerLogin("user", "secret");
@@ -90,6 +99,99 @@ class BitbucketServerTest {
       assertEquals("Server always returns the same page.",
           assertThrows(IOException.class, ( ) -> load(server, "jobs")).getMessage());
     }
+  }
+
+  @Test
+  void details( ) throws Exception {
+    try (FakeServer server = new FakeServer(BitbucketServerTest::answerDetails)) {
+      PullRequestDetails details = loadDetails(server);
+
+      assertEquals(Instant.ofEpochMilli(1766000000000L), details.created());
+      // HTML is shown as text and scripts are removed from links
+      assertEquals("<p><strong>Important</strong> &lt;b&gt;change&lt;/b&gt;<br>\n<a rel=\"nofollow\" href=\"\">link</a></p>\n",
+          details.description());
+      assertEquals(List.of(new Reviewer("Anna", ReviewStatus.APPROVED), new Reviewer("Ben", ReviewStatus.CHANGES_REQUESTED),
+          new Reviewer("Carl", ReviewStatus.PENDING)), details.reviewers());
+      assertEquals(new Mergeability(MergeState.BLOCKED, List.of("You need 2 approvals.")), details.mergeability());
+      assertEquals(List.of(new Check("Build #1", CheckState.SUCCESSFUL, "https://ci.example.org/1"),
+          new Check("sonar", CheckState.RUNNING, "https://ci.example.org/2")), details.checks());
+      // Oldest first, reply is only part of the thread
+      assertEquals(List.of(new CommentThread("", false, List.of(comment("Ben", "General"))),
+          new CommentThread("src/A.java:12", true,
+              List.of(comment("Anna", "Why?"), comment("Jane", "Because"), comment("Anna", "OK")))), details.threads());
+      assertEquals(List.of(new Commit("abc", "Subject", "Jane Doe", Instant.ofEpochMilli(1766000000000L),
+          "https://git.example.org/pr/1/commits/abcdef")), details.commits());
+      assertEquals(List.of(), details.problems());
+    }
+  }
+
+  @Test
+  void detailsWithoutBuilds( ) throws Exception {
+    try (FakeServer server = new FakeServer(request -> request.resource().startsWith("/rest/build-status")
+        ? new Response(403, "") : answerDetails(request))) {
+      PullRequestDetails details = loadDetails(server);
+      assertEquals(List.of("Builds: Server answered with HTTP 403."), details.problems());
+      assertEquals(2, details.threads().size());
+    }
+  }
+
+  private static Comment comment( String author, String text ) {
+    return new Comment(author, Instant.ofEpochMilli(1766000000000L), "<p>" + text + "</p>\n");
+  }
+
+  private static PullRequestDetails loadDetails( FakeServer server ) throws Exception {
+    return new BitbucketServer(new JsonClient(), server.uri()).loadDetails(new PullRequest(
+        new RemoteRepository(ServerType.BITBUCKET_DATA_CENTER, server.uri(), "team", "jobs"), 1, "Title", "Jane Doe",
+        "feature/x", "develop", Instant.EPOCH, false, false, "https://git.example.org/pr/1", false, false), LOGIN);
+  }
+
+  private static Response answerDetails( Request request ) {
+    String pullRequest = "/rest/api/1.0/projects/team/repos/jobs/pull-requests/1";
+    String resource = request.resource().replaceFirst("[?]&limit=100&start=0$", "");
+    if (resource.equals(pullRequest)) {
+      return Response.ok("""
+          { "createdDate": 1766000000000, "description": "**Important** <b>change</b>\\n[link](javascript:alert)",
+            "fromRef": { "latestCommit": "abcdef" }, "reviewers": [
+              { "user": { "displayName": "Anna" }, "status": "APPROVED" },
+              { "user": { "displayName": "Ben" }, "status": "NEEDS_WORK" },
+              { "user": { "displayName": "Carl" }, "status": "UNAPPROVED" } ] }
+          """);
+    }
+    if (resource.equals(pullRequest + "/merge")) {
+      return Response.ok("""
+          { "canMerge": false, "conflicted": false, "vetoes": [
+            { "summaryMessage": "Not enough approvals", "detailedMessage": "You need 2 approvals." } ] }
+          """);
+    }
+    if (resource.equals("/rest/build-status/1.0/commits/abcdef")) {
+      return page(null, """
+          { "state": "SUCCESSFUL", "key": "1", "name": "Build #1", "url": "https://ci.example.org/1" },
+          { "state": "INPROGRESS", "key": "sonar", "url": "https://ci.example.org/2" }
+          """);
+    }
+    if (resource.equals(pullRequest + "/activities")) {
+      return page(null, activity("ADDED", "", comment(3, "Jane", "Because", "")) + ","
+          + activity("DELETED", "", comment(5, "Anna", "Deleted", "")) + ","
+          + "{ \"action\": \"APPROVED\" },"
+          + activity("ADDED", "\"commentAnchor\": { \"path\": \"src/A.java\", \"line\": 12, \"orphaned\": false },",
+              comment(2, "Anna", "Why?", comment(3, "Jane", "Because", comment(4, "Anna", "OK", ""))))
+          + "," + activity("ADDED", "", comment(1, "Ben", "General", "")));
+    }
+    if (resource.equals(pullRequest + "/commits")) {
+      return page(null, "{ \"id\": \"abcdef\", \"displayId\": \"abc\", \"message\": \"Subject\\n\\nBody\","
+          + " \"author\": { \"name\": \"Jane Doe\" }, \"authorTimestamp\": 1766000000000 }");
+    }
+    return new Response(404, "");
+  }
+
+  private static String activity( String commentAction, String anchor, String comment ) {
+    return "{ \"action\": \"COMMENTED\", \"commentAction\": \"" + commentAction + "\"," + anchor + " \"comment\": "
+        + comment + " }";
+  }
+
+  private static String comment( int id, String author, String text, String reply ) {
+    return "{ \"id\": " + id + ", \"text\": \"" + text + "\", \"createdDate\": 1766000000000, \"threadResolved\": "
+        + (id == 2) + ", \"author\": { \"displayName\": \"" + author + "\" }, \"comments\": [" + reply + "] }";
   }
 
   static Response answer( Request request ) {

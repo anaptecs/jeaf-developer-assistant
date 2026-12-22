@@ -4,6 +4,7 @@ Bundle-SymbolicName: com.anaptecs.jeaf.developer.assistant;singleton:=true
 Bundle-Version: 1.0.0.qualifier
 Bundle-Name: JEAF Developer Assistant
 Bundle-Vendor: anaptecs GmbH
+Bundle-License: Apache-2.0;link="https://www.apache.org/licenses/LICENSE-2.0"
 Require-Bundle: org.eclipse.ui,
  org.eclipse.core.runtime,
  org.eclipse.core.resources,
@@ -13,7 +14,12 @@ Require-Bundle: org.eclipse.ui,
  org.eclipse.jgit;bundle-version="7.0.0",
  org.eclipse.egit.core;bundle-version="7.0.0",
  com.sun.jna
-Import-Package: com.google.gson;version="2.10.0"
+Import-Package: com.google.gson;version="2.10.0",
+ org.commonmark;version="[0.22.0,1.0.0)",
+ org.commonmark.ext.gfm.tables;version="[0.22.0,1.0.0)",
+ org.commonmark.node;version="[0.22.0,1.0.0)",
+ org.commonmark.parser;version="[0.22.0,1.0.0)",
+ org.commonmark.renderer.html;version="[0.22.0,1.0.0)"
 Bundle-RequiredExecutionEnvironment: JavaSE-17
 Bundle-ActivationPolicy: lazy
 Automatic-Module-Name: com.anaptecs.jeaf.developer.assistant

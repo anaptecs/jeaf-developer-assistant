@@ -18,7 +18,7 @@ import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.core.runtime.SubMonitor;
 
 /**
- * Loads the open pull requests from all servers. A problem with one server doesn't affect the others.
+ * Loads pull requests from the servers.
  */
 final class PullRequestLoader {
   private final Logins logins;
@@ -32,6 +32,9 @@ final class PullRequestLoader {
     this.gitHubAPI = gitHubAPI;
   }
 
+  /**
+   * Loads the open pull requests from all servers. A problem with one server doesn't affect the others.
+   */
   LoadResult load( WorkspaceRepositories workspace, IProgressMonitor monitor ) throws InterruptedException {
     Map<URI, List<RemoteRepository>> servers = workspace.repositories().keySet().stream()
         .collect(Collectors.groupingBy(RemoteRepository::server, LinkedHashMap::new, Collectors.toList()));
@@ -68,6 +71,12 @@ final class PullRequestLoader {
     pullRequests.removeIf(pullRequest -> !urls.add(pullRequest.webURL()));
     pullRequests.sort(Comparator.comparing(PullRequest::updated).reversed());
     return new LoadResult(pullRequests, problems, workspace);
+  }
+
+  PullRequestDetails loadDetails( PullRequest pullRequest ) throws IOException, InterruptedException {
+    RemoteRepository repository = pullRequest.repository();
+    return connect(repository.server(), repository.serverType()).loadDetails(pullRequest,
+        logins.get(repository.server()));
   }
 
   private PullRequestServer connect( URI server, ServerType type ) {
