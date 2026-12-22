@@ -14,6 +14,8 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import org.eclipse.compare.CompareConfiguration;
@@ -230,25 +232,24 @@ class PullRequestJobsTest {
       int defaultWidth = Integer.parseInt(script(page, width));
 
       // Wide enough for one line
-      reviewer.set("somebody (department and location)");
+      reviewer.set("somebody with a long name (department and location)");
       ui(( ) -> click(tabs, "Refresh"));
       waitFor(page, "document.body.textContent.includes('somebody')", "Details were not loaded");
       int longWidth = Integer.parseInt(script(page, width));
       assertTrue(longWidth > defaultWidth, defaultWidth + " " + longWidth);
       assertEquals("1", script(page, lines));
 
-      // At most half of the page
-      reviewer.set("somebody ".repeat(60).strip());
-      ui(( ) -> click(tabs, "Refresh"));
-      waitFor(page, "document.body.textContent.includes('somebody somebody')", "Details were not loaded");
-      assertEquals("true", script(page, "Math.abs(" + width + " * 2 - document.querySelector('.columns').clientWidth) < 3"));
-
+      // Neither a small editor nor the divider make the lines shorter
+      ui(( ) -> tabs.getShell().setSize(1100, 600));
+      waitFor(page, "document.querySelector('.columns').clientWidth < 900", "Size was not changed");
+      assertEquals("" + longWidth, script(page, width));
       String event = ".dispatchEvent(new MouseEvent('%s', { bubbles: true, cancelable: true,"
           + " clientX: document.querySelector('.columns').getBoundingClientRect().right - 300 }))";
       for (String type : List.of("mousedown", "mousemove", "mouseup")) {
         script(page, "document.getElementById('divider')" + event.formatted(type));
       }
-      assertEquals("300", script(page, width));
+      assertEquals("" + longWidth, script(page, width));
+      assertEquals("1", script(page, lines));
       // Kept after a refresh
       reviewer.set("dora");
       ui(( ) -> click(tabs, "Refresh"));
@@ -272,8 +273,10 @@ class PullRequestJobsTest {
 
   @Test
   void scrollColumnsSeparately( ) throws Exception {
-    try (FakeServer server = new FakeServer(request -> Response.ok(
-        details().replace("\"anna\"", "\"" + "somebody ".repeat(400).strip() + "\"").replace("First", "First<br>".repeat(100))))) {
+    String reviewer = "{ \"requestedReviewer\": { \"login\": \"anna\" } }";
+    String reviewers = IntStream.range(0, 50).mapToObj(i -> reviewer.replace("anna", "anna" + i)).collect(Collectors.joining(","));
+    try (FakeServer server = new FakeServer(
+        request -> Response.ok(details().replace(reviewer, reviewers).replace("First", "First<br>".repeat(100))))) {
       open(server, uri -> Optional.of(new ServerLogin("user", "token")));
       CTabFolder tabs = tabs(waitForEditor());
       ui(( ) -> tabs.getShell().setSize(1500, 800));

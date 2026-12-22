@@ -1,9 +1,9 @@
 /* Both columns scroll separately below the header */
 body { box-sizing: border-box; height: 100vh; margin: 0; padding: 16px 0 0 20px; display: flex; flex-direction: column; }
-/* As wide as the lines of the reviewers, but at most half of the page */
+/* At least as wide as the lines of the reviewers */
 .columns { flex: 1; min-height: 0; margin: 12px 0 0 -20px; border-top: 1px solid rgba(128,128,128,.35);
   display: grid; grid-template-rows: minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr) 17px var(--status-width, fit-content(50%)); }
+  grid-template-columns: minmax(0, 1fr) 17px minmax(max-content, var(--status-width, max-content)); }
 .main, .status { box-sizing: border-box; min-width: 0; overflow: auto; outline: none; padding: 0 16px 16px 0; }
 .main { padding-left: 20px; }
 .main > h2:first-child, .status > h2:first-child { margin-top: 16px; }
