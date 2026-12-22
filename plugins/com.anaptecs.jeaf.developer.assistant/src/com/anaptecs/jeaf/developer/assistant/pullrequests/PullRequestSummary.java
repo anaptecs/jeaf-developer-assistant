@@ -2,14 +2,16 @@ package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
 import java.util.List;
 
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CheckState;
+
 /**
  * Status of a pull request that is shown in the list.
  *
  * @param approvedBy Reviewers who approved the pull request.
  * @param changesRequestedBy Reviewers who requested changes.
- * @param checks Results of builds and other checks of the last commit or <code>null</code> if they could not be loaded.
+ * @param builds Builds of all commits or <code>null</code> if they could not be loaded.
  */
-record PullRequestSummary(List<Label> labels, List<String> approvedBy, List<String> changesRequestedBy, Checks checks,
+record PullRequestSummary(List<Label> labels, List<String> approvedBy, List<String> changesRequestedBy, Builds builds,
     int comments) {
 
   /**
@@ -23,9 +25,12 @@ record PullRequestSummary(List<Label> labels, List<String> approvedBy, List<Stri
   record Label(String name, String color) {
   }
 
-  record Checks(int successful, int failed, int running) {
-    int total( ) {
-      return successful + failed + running;
-    }
+  /**
+   * @param count Number of builds, jobs of the same build are not counted separately.
+   * @param latest Result of the newest commit with builds: successful, failed or running, <code>null</code> if there are
+   *        no builds.
+   */
+  record Builds(int count, CheckState latest) {
+    static final Builds NONE = new Builds(0, null);
   }
 }

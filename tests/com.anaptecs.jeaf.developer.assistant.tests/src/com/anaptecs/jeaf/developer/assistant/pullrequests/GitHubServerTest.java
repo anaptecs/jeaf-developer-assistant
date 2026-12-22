@@ -34,7 +34,7 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mer
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Reviewer;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Side;
-import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Checks;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Builds;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Label;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -77,7 +77,12 @@ class GitHubServerTest {
         "pendingReviews": { "nodes": [] },
         "commits": { "totalCount": 120, "nodes": [
           { "commit": { "abbreviatedOid": "aaa", "messageHeadline": "First", "authoredDate": "2026-12-19T07:00:00Z",
-            "url": "https://github.com/anaptecs/a/commit/aaa", "author": { "name": "Jane Doe", "user": { "login": "jane" } } } },
+            "url": "https://github.com/anaptecs/a/commit/aaa", "author": { "name": "Jane Doe", "user": { "login": "jane" } },
+            "status": { "contexts": [ { "context": "license", "state": "SUCCESS", "targetUrl": null, "createdAt": "2026-12-19T07:10:00Z" } ] },
+            "checkSuites": { "nodes": [ { "status": "QUEUED", "conclusion": null, "app": { "slug": "dependabot" } },
+              { "status": "COMPLETED", "conclusion": "FAILURE", "updatedAt": "2026-12-19T07:05:00Z",
+                "app": { "slug": "github-actions", "name": "GitHub Actions" },
+                "workflowRun": { "runNumber": 3, "url": "https://ci.example.org/3", "workflow": { "name": "Maven" } } } ] } } },
           { "commit": { "abbreviatedOid": "bbb", "messageHeadline": "Second", "authoredDate": "2026-12-20T07:00:00Z",
             "url": "https://github.com/anaptecs/a/commit/bbb", "author": { "name": "Jane Doe", "user": null } } } ] },
         "lastCommit": { "nodes": [ { "commit": { "statusCheckRollup": { "contexts": { "totalCount": 3, "nodes": [
@@ -102,11 +107,13 @@ class GitHubServerTest {
           { "state": "APPROVED", "author": { "login": "anna" } },
           { "state": "CHANGES_REQUESTED", "author": { "login": "ben" } },
           { "state": "DISMISSED", "author": { "login": "carl" } } ] },
-        "commits": { "nodes": [ { "commit": { "statusCheckRollup": { "contexts": {
-          "checkRunCountsByState": [ { "state": "SUCCESS", "count": 2 }, { "state": "SKIPPED", "count": 1 },
-            { "state": "FAILURE", "count": 1 }, { "state": "IN_PROGRESS", "count": 1 } ],
-          "statusContextCountsByState": [ { "state": "SUCCESS", "count": 1 }, { "state": "PENDING", "count": 1 } ]
-        } } } } ] } } ] } }
+        "commits": { "nodes": [
+          { "commit": { "statusCheckRollup": { "state": "FAILURE" }, "status": { "contexts": [ { "context": "license" } ] },
+            "checkSuites": { "nodes": [ { "status": "COMPLETED", "conclusion": "FAILURE", "app": { "slug": "github-actions" } } ] } } },
+          { "commit": { "statusCheckRollup": { "state": "SUCCESS" }, "status": null, "checkSuites": { "nodes": [
+            { "status": "COMPLETED", "conclusion": "SUCCESS", "app": { "slug": "github-actions" } },
+            { "status": "QUEUED", "conclusion": null, "app": { "slug": "dependabot" } } ] } } },
+          { "commit": { "statusCheckRollup": null, "status": null, "checkSuites": { "nodes": [] } } } ] } } ] } }
       """;
 
   private final List<String> problems = new ArrayList<>();
@@ -125,7 +132,7 @@ class GitHubServerTest {
       assertEquals(new PullRequest(repository("b"), 2, "Title 2", "jane", "feature/x", "main",
           Instant.parse("2026-12-20T10:15:00Z"), false, false, "https://github.com/anaptecs/b/pull/2", false, true,
           Instant.parse("2026-12-19T10:15:00Z"), "https://avatars.example.org/1", new PullRequestSummary(
-              List.of(new Label("bug", "d73a4a")), List.of("anna"), List.of("ben"), new Checks(4, 1, 2), 5)),
+              List.of(new Label("bug", "d73a4a")), List.of("anna"), List.of("ben"), new Builds(3, CheckState.SUCCESSFUL), 5)),
           pullRequests.get(1));
       assertTrue(pullRequests.get(0).createdByMe());
       assertFalse(pullRequests.get(0).waitingForMyReview());
@@ -149,7 +156,7 @@ class GitHubServerTest {
       List<PullRequest> pullRequests = load(server, "b");
       assertEquals(26, pullRequests.size());
       assertEquals(5, pullRequests.get(1).summary().comments());
-      assertEquals(1, pullRequests.stream().filter(pullRequest -> pullRequest.summary().checks() != null).count());
+      assertEquals(1, pullRequests.stream().filter(pullRequest -> pullRequest.summary().builds() != null).count());
       assertEquals(List.of("Some labels, reviews, builds or comments are missing: Server answered with HTTP 502."),
           problems);
     }
@@ -174,10 +181,10 @@ class GitHubServerTest {
     try (FakeServer server = new FakeServer(request -> Response.ok(request.body().contains("nodes(ids") ? summaries.get()
         : request.body().contains("review-requested") ? NO_REVIEWS
             : "{\"data\":{\"r0\":" + repository(null, pullRequest("b", 2, false, "\"author\":null")) + "}}"))) {
-      assertEquals(new Checks(0, 0, 0), load(server, "b").get(0).summary().checks());
+      assertEquals(Builds.NONE, load(server, "b").get(0).summary().builds());
       // Builds may be missing because of the error
       summaries.updateAndGet(json -> json.replaceFirst("\\{", "{ \"errors\": [ { \"message\": \"No access\" } ],"));
-      assertNull(load(server, "b").get(0).summary().checks());
+      assertNull(load(server, "b").get(0).summary().builds());
     }
   }
 
@@ -256,9 +263,11 @@ class GitHubServerTest {
           new Reviewer("carl", ReviewStatus.COMMENTED), new Reviewer("Team", ReviewStatus.PENDING)), details.reviewers());
       assertEquals(new Mergeability(MergeState.BLOCKED, List.of("Required reviews or checks are missing.")),
           details.mergeability());
-      assertEquals(List.of(new Check("build", CheckState.FAILED, "https://ci.example.org/1", "build/Maven/push", Instant.parse("2026-12-20T08:00:00Z")),
-          new Check("lint", CheckState.RUNNING, "", "lint", null), new Check("license", CheckState.SUCCESSFUL,
-              "https://ci.example.org/2", "license", Instant.parse("2026-12-20T09:00:00Z"))),
+      assertEquals(List.of(new Check("build", CheckState.FAILED, "https://ci.example.org/1", "build/Maven/push", Instant.parse("2026-12-20T08:00:00Z"), false),
+          new Check("lint", CheckState.RUNNING, "", "lint", null, false), new Check("license", CheckState.SUCCESSFUL,
+              "https://ci.example.org/2", "license", Instant.parse("2026-12-20T09:00:00Z"), false),
+          new Check("Maven #3", CheckState.FAILED, "https://ci.example.org/3", "Maven #3", Instant.parse("2026-12-19T07:05:00Z"), true),
+          new Check("license", CheckState.SUCCESSFUL, "", "license", Instant.parse("2026-12-19T07:10:00Z"), true)),
           details.checks());
       // Sorted by date
       assertEquals(List.of("1", "2:resolved", "1"), details.threads().stream().map(thread -> thread.comments().size() + (thread.resolved() ? ":resolved" : "")).toList());

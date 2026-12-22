@@ -22,7 +22,7 @@ import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Table;
 import org.eclipse.swt.widgets.TableItem;
 
-import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Checks;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Builds;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Label;
 
 /**
@@ -55,7 +55,7 @@ final class PullRequestLabelProvider extends OwnerDrawLabelProvider {
    * Columns on the right in the order in which they are dropped if there is not enough space.
    */
   private static final List<Function<PullRequest, Status>> STATUS_COLUMNS = List.of(PullRequestLabelProvider::review,
-      PullRequestLabelProvider::comments, PullRequestLabelProvider::checks);
+      PullRequestLabelProvider::comments, PullRequestLabelProvider::builds);
 
   private final Table table;
 
@@ -236,17 +236,20 @@ final class PullRequestLabelProvider extends OwnerDrawLabelProvider {
     return comments == 0 ? null : new Status(comments + (comments == 1 ? " comment" : " comments"), null);
   }
 
-  static Status checks( PullRequest pullRequest ) {
-    Checks checks = pullRequest.summary().checks();
-    if (checks == null) {
+  static Status builds( PullRequest pullRequest ) {
+    Builds builds = pullRequest.summary().builds();
+    if (builds == null) {
       return null;
     }
-    if (checks.total() == 0) {
+    if (builds.count() == 0) {
       return new Status("No builds", null);
     }
-    String result = checks.successful() + "/" + checks.total();
-    return checks.failed() > 0 ? new Status("✗ " + result, BAD)
-        : checks.running() > 0 ? new Status("● " + result, OPEN) : new Status("✓ " + result, GOOD);
+    String text = builds.count() + (builds.count() == 1 ? " build" : " builds");
+    return switch (builds.latest()) {
+      case SUCCESSFUL -> new Status("✓ " + text, GOOD);
+      case FAILED -> new Status("✗ " + text, BAD);
+      default -> new Status("● " + text, OPEN);
+    };
   }
 
   /**
@@ -326,7 +329,7 @@ final class PullRequestLabelProvider extends OwnerDrawLabelProvider {
   public String getToolTipText( Object element ) {
     PullRequest pullRequest = (PullRequest) element;
     PullRequestSummary summary = pullRequest.summary();
-    Checks checks = summary.checks();
+    Builds builds = summary.builds();
     List<String> lines = new ArrayList<>();
     lines.add(pullRequest.title());
     lines.add(pullRequest.sourceBranch() + " → " + pullRequest.targetBranch());
@@ -337,9 +340,9 @@ final class PullRequestLabelProvider extends OwnerDrawLabelProvider {
     if (!summary.changesRequestedBy().isEmpty()) {
       lines.add("Changes requested by " + String.join(", ", summary.changesRequestedBy()));
     }
-    if (checks != null) {
-      lines.add(checks.total() == 0 ? "No builds" : "Builds: " + checks.successful() + " successful, " + checks.failed()
-          + " failed, " + checks.running() + " running");
+    if (builds != null) {
+      lines.add(builds.count() == 0 ? "No builds"
+          : "Builds: " + builds.count() + ", latest " + builds.latest().label.toLowerCase());
     }
     return String.join("\n", lines);
   }

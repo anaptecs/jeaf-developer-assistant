@@ -37,7 +37,7 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mer
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Reviewer;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Side;
-import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Checks;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Builds;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Label;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -64,8 +64,8 @@ final class GitHubServer implements PullRequestServer {
             id totalCommentsCount
             labels(first: 10) { nodes { name color } }
             latestOpinionatedReviews(first: 20) { nodes { state author { login } } }
-            commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 1) {
-              checkRunCountsByState { state count } statusContextCountsByState { state count } } } } } }
+            commits(last: 100) { nodes { commit { statusCheckRollup { state } status { contexts { context } }
+              checkSuites(first: 20) { nodes { status conclusion app { slug } } } } } }
           }
         }
       }
@@ -111,7 +111,10 @@ final class GitHubServer implements PullRequestServer {
               comments(first: 100) { totalCount nodes { id state body bodyHTML createdAt viewerDidAuthor
                 author { login } } } } }
             commits(last: 100) { totalCount nodes { commit {
-              abbreviatedOid messageHeadline authoredDate url author { name user { login } } } } }
+              abbreviatedOid messageHeadline authoredDate url author { name user { login } }
+              status { contexts { context state targetUrl createdAt } }
+              checkSuites(first: 20) { nodes { status conclusion updatedAt app { slug name }
+                workflowRun { runNumber url workflow { name } } } } } } }
             lastCommit: commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { totalCount nodes {
               ... on CheckRun { name conclusion detailsUrl completedAt checkSuite { workflowRun { event workflow { name } } } }
               ... on StatusContext { context state targetUrl createdAt } } } } } } }
@@ -291,29 +294,31 @@ final class GitHubServer implements PullRequestServer {
         .collect(Collectors.groupingBy(GitHubServer::toReviewStatus,
             Collectors.mapping(GitHubServer::login, Collectors.toList())));
 
-    int successful = 0;
-    int failed = 0;
-    int running = 0;
-    for (JsonObject commit : nodes(pullRequest, "commits", ignored)) {
-      if (commit.getAsJsonObject("commit").get("statusCheckRollup") instanceof JsonObject rollup) {
-        JsonObject contexts = rollup.getAsJsonObject("contexts");
-        for (String type : List.of("checkRunCountsByState", "statusContextCountsByState")) {
-          for (JsonElement element : contexts.getAsJsonArray(type)) {
-            int count = element.getAsJsonObject().get("count").getAsInt();
-            switch (JsonClient.text(element.getAsJsonObject(), "state")) {
-              case "SUCCESS", "NEUTRAL", "SKIPPED" -> successful += count;
-              case "FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED", "CANCELLED", "STALE" ->
-                failed += count;
-              default -> running += count;
-            }
-          }
-        }
+    Builds builds = toBuilds(nodes(pullRequest, "commits", ignored));
+    return new PullRequestSummary(labels, reviews.getOrDefault(ReviewStatus.APPROVED, List.of()),
+        reviews.getOrDefault(ReviewStatus.CHANGES_REQUESTED, List.of()), incomplete && builds.count() == 0 ? null : builds,
+        pullRequest.get("totalCommentsCount").getAsInt());
+  }
+
+  /**
+   * @param commits Commits, newest last.
+   */
+  private static Builds toBuilds( List<JsonObject> commits ) {
+    int count = 0;
+    CheckState latest = null;
+    for (JsonObject node : commits) {
+      JsonObject commit = node.getAsJsonObject("commit");
+      int builds = buildSuites(commit).size() + statusContexts(commit).size();
+      if (builds > 0) {
+        count += builds;
+        latest = switch (commit.get("statusCheckRollup") instanceof JsonObject rollup ? JsonClient.text(rollup, "state") : "") {
+          case "SUCCESS" -> CheckState.SUCCESSFUL;
+          case "FAILURE", "ERROR" -> CheckState.FAILED;
+          default -> CheckState.RUNNING;
+        };
       }
     }
-    Checks checks = new Checks(successful, failed, running);
-    return new PullRequestSummary(labels, reviews.getOrDefault(ReviewStatus.APPROVED, List.of()),
-        reviews.getOrDefault(ReviewStatus.CHANGES_REQUESTED, List.of()), incomplete && checks.total() == 0 ? null : checks,
-        pullRequest.get("totalCommentsCount").getAsInt());
+    return new Builds(count, latest);
   }
 
   @Override
@@ -330,14 +335,18 @@ final class GitHubServer implements PullRequestServer {
       errors.forEach(error -> problems.add(JsonClient.text(error.getAsJsonObject(), "message")));
     }
     List<Commit> commits = new ArrayList<>();
-    for (JsonObject node : nodes(details, "commits", problems)) {
+    List<JsonObject> allCommits = nodes(details, "commits", problems);
+    for (JsonObject node : allCommits) {
       commits.add(0, toCommit(node.getAsJsonObject("commit")));
     }
     List<Check> checks = new ArrayList<>();
     for (JsonObject node : nodes(details, "lastCommit", problems)) {
       if (node.getAsJsonObject("commit").get("statusCheckRollup") instanceof JsonObject rollup) {
-        nodes(rollup, "contexts", problems).forEach(check -> checks.add(toCheck(check)));
+        nodes(rollup, "contexts", problems).forEach(check -> checks.add(toCheck(check, false)));
       }
+    }
+    for (JsonObject node : allCommits.subList(0, Math.max(0, allCommits.size() - 1))) {
+      checks.addAll(toEarlierBuilds(node.getAsJsonObject("commit")));
     }
     List<Reviewer> reviewers = toReviewers(details, pullRequest.author(), problems);
     List<CommentThread> threads = toThreads(details, problems);
@@ -727,27 +736,70 @@ final class GitHubServer implements PullRequestServer {
     };
   }
 
-  private static Check toCheck( JsonObject check ) {
+  /**
+   * GitHub also creates suites for apps that never add a build.
+   */
+  private static List<JsonObject> buildSuites( JsonObject commit ) {
+    return nodes(commit, "checkSuites", new HashSet<>()).stream()
+        .filter(suite -> !JsonClient.text(suite, "conclusion").isEmpty() || !"QUEUED".equals(JsonClient.text(suite, "status"))
+            || "github-actions".equals(appText(suite, "slug")))
+        .toList();
+  }
+
+  private static String appText( JsonObject suite, String name ) {
+    return suite.get("app") instanceof JsonObject app ? JsonClient.text(app, name) : "";
+  }
+
+  private static List<JsonObject> statusContexts( JsonObject commit ) {
+    List<JsonObject> contexts = new ArrayList<>();
+    if (commit.get("status") instanceof JsonObject status) {
+      status.getAsJsonArray("contexts").forEach(context -> contexts.add(context.getAsJsonObject()));
+    }
+    return contexts;
+  }
+
+  private static List<Check> toEarlierBuilds( JsonObject commit ) {
+    List<Check> builds = new ArrayList<>();
+    for (JsonObject suite : buildSuites(commit)) {
+      String name = appText(suite, "name");
+      String url = "";
+      if (suite.get("workflowRun") instanceof JsonObject run) {
+        name = JsonClient.text(run.getAsJsonObject("workflow"), "name") + " #" + run.get("runNumber").getAsInt();
+        url = JsonClient.text(run, "url");
+      }
+      builds.add(new Check(name, toCheckState(suite), url, name, date(suite, "updatedAt"), true));
+    }
+    statusContexts(commit).forEach(context -> builds.add(toCheck(context, true)));
+    return builds;
+  }
+
+  private static Check toCheck( JsonObject check, boolean earlier ) {
     if (check.has("context")) {
       return new Check(JsonClient.text(check, "context"), switch (JsonClient.text(check, "state")) {
         case "SUCCESS" -> CheckState.SUCCESSFUL;
         case "FAILURE", "ERROR" -> CheckState.FAILED;
         default -> CheckState.RUNNING;
-      }, JsonClient.text(check, "targetUrl"), JsonClient.text(check, "context"), date(check, "createdAt"));
+      }, JsonClient.text(check, "targetUrl"), JsonClient.text(check, "context"), date(check, "createdAt"),
+          earlier);
     }
     // Several workflows may have jobs with the same name
     String job = JsonClient.text(check, "name");
     if (check.get("checkSuite") instanceof JsonObject suite && suite.get("workflowRun") instanceof JsonObject run) {
       job += "/" + JsonClient.text(run.getAsJsonObject("workflow"), "name") + "/" + JsonClient.text(run, "event");
     }
-    return new Check(JsonClient.text(check, "name"), switch (JsonClient.text(check, "conclusion")) {
+    return new Check(JsonClient.text(check, "name"), toCheckState(check), JsonClient.text(check, "detailsUrl"), job,
+        date(check, "completedAt"), earlier);
+  }
+
+  private static CheckState toCheckState( JsonObject check ) {
+    return switch (JsonClient.text(check, "conclusion")) {
       case "SUCCESS" -> CheckState.SUCCESSFUL;
       case "FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED" -> CheckState.FAILED;
       case "CANCELLED" -> CheckState.CANCELLED;
       case "NEUTRAL", "SKIPPED" -> CheckState.SKIPPED;
       case "" -> CheckState.RUNNING;
       default -> CheckState.UNKNOWN;
-    }, JsonClient.text(check, "detailsUrl"), job, date(check, "completedAt"));
+    };
   }
 
   private static Instant date( JsonObject object, String name ) {

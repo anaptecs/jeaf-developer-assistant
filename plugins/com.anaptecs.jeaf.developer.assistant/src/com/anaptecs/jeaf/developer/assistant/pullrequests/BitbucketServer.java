@@ -38,7 +38,7 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mer
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Reviewer;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Side;
-import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Checks;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Builds;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -61,6 +61,11 @@ final class BitbucketServer implements PullRequestServer {
   private static final int PARALLEL_REQUESTS = 6;
 
   private static final int COMMITS_PER_REQUEST = 100;
+
+  /**
+   * Every commit needs an own request.
+   */
+  private static final int MAX_COMMITS_WITH_BUILDS = 50;
 
   private static final int MAX_PEOPLE = 10;
 
@@ -104,10 +109,9 @@ final class BitbucketServer implements PullRequestServer {
           problems.accept(repository.fullName() + ": " + e.getCause().getMessage());
         }
       }
-      Map<String, Checks> checks = loadChecks(
-          pullRequests.keySet().stream().map(BitbucketServer::lastCommit).distinct().toList(), login, problems);
+      Map<JsonObject, Builds> builds = loadBuilds(pullRequests, login, executor, problems);
       return pullRequests.entrySet().stream().map(
-          entry -> toPullRequest(entry.getValue(), entry.getKey(), createdByMe, waitingForMyReview, checks)).toList();
+          entry -> toPullRequest(entry.getValue(), entry.getKey(), createdByMe, waitingForMyReview, builds)).toList();
     }
     finally {
       executor.shutdownNow();
@@ -115,31 +119,67 @@ final class BitbucketServer implements PullRequestServer {
   }
 
   /**
-   * @return Results by commit, commits are missing if their builds could not be loaded.
+   * @return Builds of all commits, pull requests are missing if their builds could not be loaded.
    */
-  private Map<String, Checks> loadChecks( List<String> commits, ServerLogin login, Consumer<String> problems )
-    throws InterruptedException {
-    Map<String, Checks> checks = new HashMap<>();
-    try {
-      for (int i = 0; i < commits.size(); i += COMMITS_PER_REQUEST) {
-        JsonArray part = new JsonArray();
-        commits.subList(i, Math.min(i + COMMITS_PER_REQUEST, commits.size())).forEach(part::add);
-        JsonObject response =
-            client.post(URI.create(server + BUILD_STATUS_API + "commits/stats"), login.asBasic(), part);
-        // Commits without builds are not part of the response
-        part.forEach(commit -> checks.put(commit.getAsString(), new Checks(0, 0, 0)));
-        response.entrySet().forEach(entry -> checks.put(entry.getKey(), toChecks(entry.getValue().getAsJsonObject())));
+  private Map<JsonObject, Builds> loadBuilds( Map<JsonObject, RemoteRepository> pullRequests, ServerLogin login,
+      ExecutorService executor, Consumer<String> problems ) throws InterruptedException {
+    Map<JsonObject, Future<List<String>>> responses = new LinkedHashMap<>();
+    pullRequests.forEach(( pullRequest, repository ) -> responses.put(pullRequest, executor.submit(( ) -> commitIDs(
+        loadPages(API, repositoryResource(repository) + "/pull-requests/" + pullRequest.get("id").getAsInt() + "/commits?",
+            login)))));
+
+    List<String> errors = new ArrayList<>();
+    Map<JsonObject, List<String>> commits = new LinkedHashMap<>();
+    for (Map.Entry<JsonObject, Future<List<String>>> entry : responses.entrySet()) {
+      List<String> ids = get(entry.getValue(), null, "Builds are missing", errors);
+      if (ids != null) {
+        commits.put(entry.getKey(), ids);
       }
     }
-    catch (IOException e) {
-      problems.accept("Builds are missing: " + e.getMessage());
+    List<String> allCommits = commits.values().stream().flatMap(List::stream).distinct().toList();
+    Map<String, Builds> buildsByCommit =
+        get(executor.submit(( ) -> loadBuilds(allCommits, login)), null, "Builds are missing", errors);
+    errors.stream().distinct().forEach(problems);
+
+    Map<JsonObject, Builds> builds = new HashMap<>();
+    if (buildsByCommit != null) {
+      commits.forEach(( pullRequest, ids ) -> builds.put(pullRequest, ids.stream().filter(buildsByCommit::containsKey)
+          .map(buildsByCommit::get)
+          // Newest commits are first
+          .reduce(( newer, older ) -> new Builds(newer.count() + older.count(), newer.latest())).orElse(Builds.NONE)));
     }
-    return checks;
+    return builds;
   }
 
-  private static Checks toChecks( JsonObject statistics ) {
-    return new Checks(count(statistics, "successful"), count(statistics, "failed") + count(statistics, "cancelled"),
-        count(statistics, "inProgress") + count(statistics, "unknown"));
+  private static List<String> commitIDs( List<JsonObject> commits ) {
+    return commits.stream().map(commit -> JsonClient.text(commit, "id")).toList();
+  }
+
+  /**
+   * @return Builds by commit, commits without builds are missing.
+   */
+  private Map<String, Builds> loadBuilds( List<String> commits, ServerLogin login ) throws IOException, InterruptedException {
+    Map<String, Builds> builds = new HashMap<>();
+    for (int i = 0; i < commits.size(); i += COMMITS_PER_REQUEST) {
+      JsonArray part = new JsonArray();
+      commits.subList(i, Math.min(i + COMMITS_PER_REQUEST, commits.size())).forEach(part::add);
+      JsonObject response = client.post(URI.create(server + BUILD_STATUS_API + "commits/stats"), login.asBasic(), part);
+      for (Map.Entry<String, JsonElement> entry : response.entrySet()) {
+        Builds commitBuilds = toBuilds(entry.getValue().getAsJsonObject());
+        if (commitBuilds.count() > 0) {
+          builds.put(entry.getKey(), commitBuilds);
+        }
+      }
+    }
+    return builds;
+  }
+
+  private static Builds toBuilds( JsonObject statistics ) {
+    int failed = count(statistics, "failed") + count(statistics, "cancelled");
+    int running = count(statistics, "inProgress") + count(statistics, "unknown");
+    int count = count(statistics, "successful") + failed + running;
+    return count == 0 ? Builds.NONE : new Builds(count,
+        failed > 0 ? CheckState.FAILED : running > 0 ? CheckState.RUNNING : CheckState.SUCCESSFUL);
   }
 
   private static int count( JsonObject object, String name ) {
@@ -166,25 +206,28 @@ final class BitbucketServer implements PullRequestServer {
           URI.create(server + API + repositoryResource(pullRequest.repository()) + "/settings/pull-requests"),
           login.asBasic())));
       Future<List<Check>> checks =
-          executor.submit(( ) -> loadPages(BUILD_STATUS_API, "commits/" + lastCommit + "?", login).stream()
-              .map(BitbucketServer::toCheck).toList());
+          executor.submit(( ) -> loadChecks(lastCommit, false, login));
       Future<List<CommentThread>> threads =
           executor.submit(( ) -> toThreads(loadPages(API, resource + "/activities?", login), login));
       Future<List<JsonObject>> drafts = executor.submit(( ) -> loadPages(API, resource + "/review?", login));
-      Future<List<Commit>> commits = executor.submit(( ) -> loadPages(API, resource + "/commits?", login).stream()
-          .map(commit -> toCommit(commit, pullRequest.webURL())).toList());
+      Future<List<JsonObject>> commitData = executor.submit(( ) -> loadPages(API, resource + "/commits?", login));
 
       List<String> problems = new ArrayList<>();
       List<CommentThread> allThreads = addDrafts(get(threads, List.of(), "Comments", problems),
           get(drafts, List.of(), "Collected comments", problems), login);
+      List<JsonObject> commits = get(commitData, List.of(), "Commits", problems);
+      List<Check> allChecks = new ArrayList<>(get(checks, List.of(), "Builds", problems));
+      allChecks.addAll(loadEarlierChecks(commitIDs(commits).stream().filter(id -> !id.equals(lastCommit)).toList(),
+          login, executor, problems));
       boolean reviewStarted =
           allThreads.stream().flatMap(thread -> thread.comments().stream()).anyMatch(Comment::draft);
       return new PullRequestDetails(Instant.ofEpochMilli(details.get("createdDate").getAsLong()),
           Markdown.toHtml(JsonClient.text(details, "description")), lastCommit, toReviewers(details),
           toMyReview(details, login), get(mergeability, new Mergeability(MergeState.UNKNOWN, List.of()), "Merge", problems),
           get(mergeOptions, null, "Merge options", problems),
-          get(checks, List.of(), "Builds", problems), allThreads,
-          get(commits, List.of(), "Commits", problems), toPeople(details), reviewStarted, problems);
+          allChecks, allThreads,
+          commits.stream().map(commit -> toCommit(commit, pullRequest.webURL())).toList(), toPeople(details), reviewStarted,
+          problems.stream().distinct().toList());
     }
     finally {
       executor.shutdownNow();
@@ -516,7 +559,33 @@ final class BitbucketServer implements PullRequestServer {
     return new Mergeability(state, reasons);
   }
 
-  private static Check toCheck( JsonObject build ) {
+  private List<Check> loadChecks( String commit, boolean earlier, ServerLogin login ) throws IOException, InterruptedException {
+    return loadPages(BUILD_STATUS_API, "commits/" + commit + "?", login).stream().map(build -> toCheck(build, earlier))
+        .toList();
+  }
+
+  /**
+   * @param commits Commits, newest first.
+   */
+  private List<Check> loadEarlierChecks( List<String> commits, ServerLogin login, ExecutorService executor,
+      List<String> problems ) throws InterruptedException {
+    Map<String, Builds> builds = get(executor.submit(( ) -> loadBuilds(commits, login)), Map.of(), "Builds", problems);
+    List<String> commitsWithBuilds = commits.stream().filter(builds::containsKey).toList();
+    if (commitsWithBuilds.size() > MAX_COMMITS_WITH_BUILDS) {
+      problems.add("Only builds of the last " + MAX_COMMITS_WITH_BUILDS + " commits are shown.");
+    }
+    List<Future<List<Check>>> responses = new ArrayList<>();
+    for (String commit : commitsWithBuilds.subList(0, Math.min(MAX_COMMITS_WITH_BUILDS, commitsWithBuilds.size()))) {
+      responses.add(executor.submit(( ) -> loadChecks(commit, true, login)));
+    }
+    List<Check> checks = new ArrayList<>();
+    for (Future<List<Check>> response : responses) {
+      checks.addAll(get(response, List.of(), "Builds", problems));
+    }
+    return checks;
+  }
+
+  private static Check toCheck( JsonObject build, boolean earlier ) {
     String name = JsonClient.text(build, "name");
     return new Check(name.isEmpty() ? JsonClient.text(build, "key") : name, switch (JsonClient.text(build, "state")) {
       case "SUCCESSFUL" -> CheckState.SUCCESSFUL;
@@ -525,7 +594,7 @@ final class BitbucketServer implements PullRequestServer {
       case "CANCELLED" -> CheckState.CANCELLED;
       default -> CheckState.UNKNOWN;
     }, JsonClient.text(build, "url"), JsonClient.text(build, "key"),
-        build.has("dateAdded") ? Instant.ofEpochMilli(build.get("dateAdded").getAsLong()) : null);
+        build.has("dateAdded") ? Instant.ofEpochMilli(build.get("dateAdded").getAsLong()) : null, earlier);
   }
 
   private static List<CommentThread> toThreads( List<JsonObject> activities, ServerLogin login ) {
@@ -688,7 +757,7 @@ final class BitbucketServer implements PullRequestServer {
   }
 
   private PullRequest toPullRequest( RemoteRepository repository, JsonObject pullRequest,
-      Set<String> createdByMe, Set<String> waitingForMyReview, Map<String, Checks> checks ) {
+      Set<String> createdByMe, Set<String> waitingForMyReview, Map<JsonObject, Builds> builds ) {
     String key = key(pullRequest);
     // Drafts are supported since Bitbucket 8.18
     boolean draft = pullRequest.has("draft") && pullRequest.get("draft").getAsBoolean();
@@ -698,7 +767,7 @@ final class BitbucketServer implements PullRequestServer {
     int comments = pullRequest.get("properties") instanceof JsonObject properties ? count(properties, "commentCount") : 0;
     PullRequestSummary summary = new PullRequestSummary(List.of(), reviewers(pullRequest, ReviewStatus.APPROVED),
         reviewers(pullRequest, ReviewStatus.CHANGES_REQUESTED),
-        checks.get(lastCommit(pullRequest)), comments);
+        builds.get(pullRequest), comments);
     return new PullRequest(repository, pullRequest.get("id").getAsInt(), pullRequest.get("title").getAsString(),
         displayName(author),
         pullRequest.getAsJsonObject("fromRef").get("displayId").getAsString(),

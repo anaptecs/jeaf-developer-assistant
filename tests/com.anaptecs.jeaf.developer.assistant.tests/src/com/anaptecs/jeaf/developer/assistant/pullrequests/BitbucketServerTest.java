@@ -32,7 +32,7 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mer
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Reviewer;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Side;
-import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Checks;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Builds;
 
 class BitbucketServerTest {
   private static final ServerLogin LOGIN = new ServerLogin("user", "secret");
@@ -57,10 +57,9 @@ class BitbucketServerTest {
       assertEquals(new PullRequest(first.repository(), 1, "Title 1", "Jane Doe", "feature/x", "develop",
           Instant.ofEpochMilli(1766000000000L), false, false, "https://git.example.org/pr/10/1", true, false,
           Instant.ofEpochMilli(1765000000000L), server.uri() + "/users/jane/avatar.png?s=64", new PullRequestSummary(
-              List.of(), List.of("Anna"), List.of("Ben"), new Checks(3, 2, 1), 2)), first);
-      // There are no builds for the last commit
-      assertEquals(new Checks(0, 0, 0), pullRequests.get(1).summary().checks());
-      assertEquals(List.of("[\"commit1\",\"commit2\"]"), server.requests("POST").stream().map(Request::body).toList());
+              List.of(), List.of("Anna"), List.of("Ben"), new Builds(9, CheckState.RUNNING), 2)), first);
+      assertEquals(Builds.NONE, pullRequests.get(1).summary().builds());
+      assertEquals(List.of("[\"commit1\",\"commit1b\",\"commit1a\",\"commit2\"]"), server.requests("POST").stream().map(Request::body).toList());
       // Same ID as in repository "jobs", but only this one is waiting for a review
       assertEquals(List.of(false, false, true), pullRequests.stream().map(PullRequest::waitingForMyReview).toList());
       assertEquals(List.of(true, false, false), pullRequests.stream().map(PullRequest::createdByMe).toList());
@@ -76,7 +75,7 @@ class BitbucketServerTest {
         request -> "POST".equals(request.method()) ? new Response(403, "") : answer(request))) {
       List<PullRequest> pullRequests = load(server, "jobs");
       assertEquals(2, pullRequests.size());
-      assertNull(pullRequests.get(0).summary().checks());
+      assertNull(pullRequests.get(0).summary().builds());
       assertEquals(List.of("Builds are missing: Server answered with HTTP 403."), problems);
     }
   }
@@ -106,7 +105,7 @@ class BitbucketServerTest {
         String resource = request.resource();
         return resource.contains("/repos/old-jobs/")
             ? Response.redirect(withParameters ? resource.replace("old-jobs", "jobs")
-                : "/rest/api/1.0/projects/team/repos/jobs/pull-requests")
+                : resource.replace("old-jobs", "jobs").replaceAll("\\?.*", ""))
             : answer(request);
       })) {
         assertEquals(List.of(1, 2), load(server, "old-jobs").stream().map(PullRequest::number).toList());
@@ -148,8 +147,10 @@ class BitbucketServerTest {
           new Reviewer("Carl", ReviewStatus.PENDING)), details.reviewers());
       assertEquals(new Mergeability(MergeState.BLOCKED, List.of("You need 2 approvals.")), details.mergeability());
       assertEquals(List.of(new Check("Build #1", CheckState.SUCCESSFUL, "https://ci.example.org/1", "1",
-          Instant.ofEpochMilli(1766000000000L)),
-          new Check("sonar", CheckState.RUNNING, "https://ci.example.org/2", "sonar", null)), details.checks());
+          Instant.ofEpochMilli(1766000000000L), false),
+          new Check("sonar", CheckState.RUNNING, "https://ci.example.org/2", "sonar", null, false),
+          new Check("Build #0", CheckState.FAILED, "https://ci.example.org/0", "0", Instant.ofEpochMilli(1765000000000L), true)),
+          details.checks());
       // Oldest first, reply is only part of the thread
       assertEquals(List.of(new CommentThread("1", null, false, List.of(comment(1, "Ben", "General"))),
           new CommentThread("2", new Anchor("src/A.java", Side.NEW, 12, Side.NEW, 12, false), true,
@@ -159,7 +160,8 @@ class BitbucketServerTest {
           new Person("carl", "Carl"), new Person("dora", "Dora")), details.people());
       assertFalse(details.reviewStarted());
       assertEquals(List.of(new Commit("abc", "Subject", "Jane Doe", Instant.ofEpochMilli(1766000000000L),
-          "https://git.example.org/pr/1/commits/abcdef")), details.commits());
+          "https://git.example.org/pr/1/commits/abcdef")), details.commits().subList(0, 1));
+      assertEquals(List.of("[\"older\",\"oldest\"]"), server.requests("POST").stream().map(Request::body).toList());
       assertEquals(List.of(), details.problems());
       assertEquals("abcdef", details.headCommit());
       assertEquals(ReviewStatus.CHANGES_REQUESTED, details.myReview());
@@ -357,6 +359,9 @@ class BitbucketServerTest {
     if ("DELETE".equals(request.method())) {
       return new Response(204, "");
     }
+    if (request.resource().equals("/rest/build-status/1.0/commits/stats")) {
+      return Response.ok("{ \"older\": { \"failed\": 1 }, \"oldest\": { \"failed\": 0 } }");
+    }
     if (!"GET".equals(request.method())) {
       return Response.ok("{}");
     }
@@ -397,6 +402,10 @@ class BitbucketServerTest {
           { "state": "INPROGRESS", "key": "sonar", "url": "https://ci.example.org/2" }
           """);
     }
+    if (resource.equals("/rest/build-status/1.0/commits/older")) {
+      return page(null, "{ \"state\": \"FAILED\", \"key\": \"0\", \"name\": \"Build #0\", \"url\": \"https://ci.example.org/0\","
+          + " \"dateAdded\": 1765000000000 }");
+    }
     if (resource.equals(pullRequest + "/activities")) {
       return page(null, activity("ADDED", "", comment(3, "Jane", "Because", "")) + ","
           + activity("DELETED", "", comment(5, "Anna", "Deleted", "")) + ","
@@ -420,9 +429,14 @@ class BitbucketServerTest {
     }
     if (resource.equals(pullRequest + "/commits")) {
       return page(null, "{ \"id\": \"abcdef\", \"displayId\": \"abc\", \"message\": \"Subject\\n\\nBody\","
-          + " \"author\": { \"name\": \"Jane Doe\" }, \"authorTimestamp\": 1766000000000 }");
+          + " \"author\": { \"name\": \"Jane Doe\" }, \"authorTimestamp\": 1766000000000 }," + commit("older") + "," + commit("oldest"));
     }
     return new Response(404, "");
+  }
+
+  private static String commit( String id ) {
+    return "{ \"id\": \"" + id + "\", \"displayId\": \"" + id + "\", \"message\": \"Subject\","
+        + " \"author\": { \"name\": \"Jane Doe\" }, \"authorTimestamp\": 1765000000000 }";
   }
 
   private static String activity( String commentAction, String anchor, String comment ) {
@@ -438,7 +452,13 @@ class BitbucketServerTest {
   static Response answer( Request request ) {
     String resource = request.resource();
     if (resource.equals("/rest/build-status/1.0/commits/stats")) {
-      return Response.ok("{\"commit1\":{\"successful\":3,\"failed\":1,\"cancelled\":1,\"inProgress\":1,\"unknown\":0}}");
+      // Failed build of an older commit doesn't matter
+      return Response.ok("{\"commit1b\":{\"successful\":2,\"failed\":0,\"inProgress\":1},"
+          + "\"commit1a\":{\"successful\":3,\"failed\":1,\"cancelled\":1,\"inProgress\":1,\"unknown\":0}}");
+    }
+    if (resource.contains("/commits?")) {
+      return page(null, resource.contains("/2/") ? "{\"id\":\"commit2\"}"
+          : "{\"id\":\"commit1\"},{\"id\":\"commit1b\"},{\"id\":\"commit1a\"}");
     }
     if (resource.contains("role=AUTHOR")) {
       return page(null, pullRequest(10, 1));

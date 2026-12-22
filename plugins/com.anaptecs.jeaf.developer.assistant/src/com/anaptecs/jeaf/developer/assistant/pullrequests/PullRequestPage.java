@@ -166,11 +166,15 @@ final class PullRequestPage {
     List<Check> latest = new ArrayList<>();
     List<Check> earlier = new ArrayList<>();
     checks.stream().sorted(Check.NEWEST_FIRST)
-        .forEach(check -> (jobs.add(check.job()) ? latest : earlier).add(check));
+        .forEach(check -> (!check.earlier() && jobs.add(check.job()) ? latest : earlier).add(check));
+    if (latest.isEmpty()) {
+      // There are no builds for the last commit
+      latest.add(earlier.remove(0));
+    }
     html.append("<div class=\"wrapped builds\">");
     addCheckTable(latest.subList(0, 1));
     addCollapsed((latest.size() - 1) + " more", latest.subList(1, latest.size()));
-    addCollapsed("Earlier builds", earlier);
+    addCollapsed(earlier.size() + (earlier.size() == 1 ? " earlier build" : " earlier builds"), earlier);
     html.append("</div>");
   }
 

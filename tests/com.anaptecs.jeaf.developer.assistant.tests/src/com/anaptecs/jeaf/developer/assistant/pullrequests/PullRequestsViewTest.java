@@ -26,7 +26,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Checks;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CheckState;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Builds;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Label;
 
 class PullRequestsViewTest {
@@ -82,21 +83,21 @@ class PullRequestsViewTest {
       assertEquals("feature/x → main", lines[1]);
       assertTrue(lines[2].startsWith("Updated "), lines[2]);
       assertEquals(List.of("Approved by Anna, Carl", "Changes requested by Ben",
-          "Builds: 3 successful, 1 failed, 0 running"), List.of(lines).subList(3, lines.length));
+          "Builds: 4, latest failed"), List.of(lines).subList(3, lines.length));
     });
   }
 
   @Test
   void builds( ) throws Exception {
-    assertEquals("✗ 3/4", PullRequestLabelProvider.checks(pullRequest(new Checks(3, 1, 0))).text());
-    assertEquals("● 3/4", PullRequestLabelProvider.checks(pullRequest(new Checks(3, 0, 1))).text());
-    assertEquals("✓ 3/3", PullRequestLabelProvider.checks(pullRequest(new Checks(3, 0, 0))).text());
-    assertEquals("No builds", PullRequestLabelProvider.checks(pullRequest(new Checks(0, 0, 0))).text());
+    assertEquals("✗ 3 builds", PullRequestLabelProvider.builds(pullRequest(new Builds(3, CheckState.FAILED))).text());
+    assertEquals("● 2 builds", PullRequestLabelProvider.builds(pullRequest(new Builds(2, CheckState.RUNNING))).text());
+    assertEquals("✓ 1 build", PullRequestLabelProvider.builds(pullRequest(new Builds(1, CheckState.SUCCESSFUL))).text());
+    assertEquals("No builds", PullRequestLabelProvider.builds(pullRequest(Builds.NONE)).text());
     // Builds could not be loaded
-    assertNull(PullRequestLabelProvider.checks(pullRequest(null)));
+    assertNull(PullRequestLabelProvider.builds(pullRequest(null)));
     ui(( ) -> {
       PullRequestLabelProvider labelProvider = new PullRequestLabelProvider(table(0), null);
-      assertTrue(labelProvider.getToolTipText(pullRequest(new Checks(0, 0, 0))).endsWith("\nNo builds"));
+      assertTrue(labelProvider.getToolTipText(pullRequest(Builds.NONE)).endsWith("\nNo builds"));
       assertFalse(labelProvider.getToolTipText(pullRequest(null)).toLowerCase().contains("builds"));
     });
   }
@@ -124,24 +125,24 @@ class PullRequestsViewTest {
         new RemoteRepository(ServerType.GITHUB, server, "anaptecs", "b"), List.of()), Set.of());
   }
 
-  private static PullRequest pullRequest( Checks checks ) {
-    return pullRequest(1, false, false, false, checks);
+  private static PullRequest pullRequest( Builds builds ) {
+    return pullRequest(1, false, false, false, builds);
   }
 
   private static PullRequest pullRequest( int number, boolean draft, boolean createdByMe,
       boolean waitingForMyReview ) {
-    return pullRequest(number, draft, createdByMe, waitingForMyReview, new Checks(3, 1, 0));
+    return pullRequest(number, draft, createdByMe, waitingForMyReview, new Builds(4, CheckState.FAILED));
   }
 
   private static PullRequest pullRequest( int number, boolean draft, boolean createdByMe, boolean waitingForMyReview,
-      Checks checks ) {
+      Builds builds ) {
     RemoteRepository repository =
         new RemoteRepository(ServerType.GITHUB, URI.create("https://github.com"), "anaptecs", "jeaf-generator");
     return new PullRequest(repository, number, "Title " + number, "jane", "feature/x", "main",
         Instant.parse("2026-12-20T10:15:00Z"), draft, false, "https://github.com/anaptecs/jeaf-generator/pull/" + number,
         createdByMe, waitingForMyReview, Instant.parse("2026-12-19T10:15:00Z"), "",
         new PullRequestSummary(List.of(new Label("bug", "d73a4a")), List.of("Anna", "Carl"), List.of("Ben"),
-            checks, 2));
+            builds, 2));
   }
 
   private List<String> titles( int tab ) {

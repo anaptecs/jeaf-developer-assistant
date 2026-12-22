@@ -78,13 +78,14 @@ record PullRequestDetails(Instant created, String description, String headCommit
   }
 
   /**
-   * Build or other check of the last commit.
+   * Build or other check.
    *
    * @param url Page with the result, may be empty.
    * @param job Same value for all builds of the same job.
    * @param finished <code>null</code> if it is unknown or the build is still running.
+   * @param earlier <code>true</code> if the build doesn't belong to the last commit.
    */
-  record Check(String name, CheckState state, String url, String job, Instant finished) {
+  record Check(String name, CheckState state, String url, String job, Instant finished, boolean earlier) {
     /**
      * Running builds are first, because they will finish last. Skipped ones are last, because they have no result.
      */
