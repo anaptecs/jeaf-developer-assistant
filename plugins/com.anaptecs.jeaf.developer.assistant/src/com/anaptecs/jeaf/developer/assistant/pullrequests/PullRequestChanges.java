@@ -20,6 +20,7 @@ import org.eclipse.jface.action.ToolBarManager;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.layout.GridDataFactory;
 import org.eclipse.jface.layout.GridLayoutFactory;
+import org.eclipse.jface.layout.PixelConverter;
 import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.jface.resource.ResourceLocator;
@@ -156,8 +157,17 @@ final class PullRequestChanges extends Composite {
 
     SashForm sash = new SashForm(this, SWT.VERTICAL);
     GridDataFactory.fillDefaults().grab(true, true).applyTo(sash);
-    tree = createTree(sash);
-    ViewForm frame = new ViewForm(sash, SWT.BORDER);
+    EclipseFonts.follow(sash, JFaceResources.DIALOG_FONT, font -> {
+      // Both parts are framed and separated like in the view Git Staging
+      int gap = new PixelConverter(font).convertHeightInCharsToPixels(1) / 2;
+      GridLayoutFactory.fillDefaults().margins(gap, gap).applyTo(this);
+      sash.setSashWidth(gap);
+      requestLayout();
+    });
+    ViewForm filesFrame = new ViewForm(sash, SWT.BORDER | SWT.FLAT);
+    tree = createTree(filesFrame);
+    filesFrame.setContent(tree.getTree());
+    ViewForm frame = new ViewForm(sash, SWT.BORDER | SWT.FLAT);
     frame.setTopLeft(createTitle(frame));
     frame.setTopRight(createToolBar(frame));
     page = new PageBrowser(frame, this::receive);
