@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
@@ -57,6 +58,7 @@ import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.actions.ActionFactory;
 import org.eclipse.ui.intro.IIntroManager;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -89,6 +91,11 @@ class PullRequestJobsTest {
   private IProject project;
 
   private String headCommit;
+
+  @BeforeAll
+  static void measureFileSystemFirst( ) {
+    PullRequestBranchTest.measureFileSystemFirst();
+  }
 
   @BeforeEach
   void createProject( ) throws Exception {
@@ -128,7 +135,6 @@ class PullRequestJobsTest {
     });
     project.delete(IResource.NEVER_DELETE_PROJECT_CONTENT, null);
     clone.close();
-    PullRequestBranchTest.deleteContent(folder);
   }
 
   @Test
@@ -140,7 +146,9 @@ class PullRequestJobsTest {
     assertTrue(project.getFile("docs/Added.txt").exists());
     IFile changed = project.getFile("Hello.java");
     assertTrue(changed.isSynchronized(IResource.DEPTH_ZERO));
-    assertTrue(new String(changed.getContents().readAllBytes()).contains("int b"));
+    try (InputStream content = changed.getContents()) {
+      assertTrue(new String(content.readAllBytes()).contains("int b"));
+    }
   }
 
   @Test
@@ -317,14 +325,15 @@ class PullRequestJobsTest {
       String defaultSize = script(overview, size);
       assertEquals("grid 1", script(overview, columns + " + ' ' + " + lines));
 
-      // Without loading the pages again
+      // Without loading the pages again, almost the same size on all systems
+      int dialogSize = Platform.OS.isMac() ? 18 : 14;
       ui(( ) -> {
-        fonts.put(JFaceResources.DIALOG_FONT, new FontData[] { new FontData(dialogFont[0].getName(), 18, SWT.NORMAL) });
+        fonts.put(JFaceResources.DIALOG_FONT, new FontData[] { new FontData(dialogFont[0].getName(), dialogSize, SWT.NORMAL) });
         fonts.put(JFaceResources.TEXT_FONT, new FontData[] { new FontData("Courier", 21, SWT.NORMAL) });
       });
       String unit = Platform.OS.isMac() ? "px" : "pt";
       assertNotEquals(defaultSize, script(overview, size));
-      assertEquals("18" + unit, script(overview, "document.documentElement.style.fontSize"));
+      assertEquals(dialogSize + unit, script(overview, "document.documentElement.style.fontSize"));
       assertEquals("21" + unit, script(diff, "document.documentElement.style.getPropertyValue('--code-size')"));
       assertTrue(script(diff, code).contains("Courier"), script(diff, code));
       assertEquals("grid 1", script(overview, columns + " + ' ' + " + lines));

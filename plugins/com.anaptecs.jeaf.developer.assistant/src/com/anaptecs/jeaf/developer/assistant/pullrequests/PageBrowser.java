@@ -41,6 +41,11 @@ final class PageBrowser extends Composite {
   private int content;
 
   /**
+   * Own pages that are not loaded yet.
+   */
+  private int loading;
+
+  /**
    * @param scriptListener Receives addresses opened by scripts of the page, <code>null</code> if scripts are not
    *        needed.
    */
@@ -67,7 +72,8 @@ final class PageBrowser extends Composite {
     }
     newBrowser.setJavascriptEnabled(scriptListener != null);
     newBrowser.addLocationListener(LocationListener.changingAdapter(event -> {
-      if (event.location.startsWith("about:")) {
+      if (event.location.startsWith("about:") || isOwnPage(event.location)) {
+        loading = Math.max(0, loading - 1);
         return;
       }
       event.doit = false;
@@ -79,6 +85,13 @@ final class PageBrowser extends Composite {
       }
     }));
     return newBrowser;
+  }
+
+  /**
+   * Older Eclipse releases report own pages as data address with Edge. Links to such addresses are not opened.
+   */
+  private boolean isOwnPage( String location ) {
+    return Platform.OS.isWindows() && loading > 0 && location.startsWith("data:text/html");
   }
 
   /**
@@ -107,6 +120,7 @@ final class PageBrowser extends Composite {
     // The theme sets the colors of new controls before the next event is processed
     getDisplay().asyncExec(( ) -> {
       if (!browser.isDisposed() && content == newContent) {
+        loading++;
         browser.setText(page.apply(getTheme()), false);
       }
     });
