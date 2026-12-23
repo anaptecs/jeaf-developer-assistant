@@ -139,7 +139,6 @@ class BitbucketServerTest {
     try (FakeServer server = new FakeServer(BitbucketServerTest::answerDetails)) {
       PullRequestDetails details = loadDetails(server);
 
-      assertEquals(Instant.ofEpochMilli(1766000000000L), details.created());
       // HTML is shown as text and scripts are removed from links
       assertEquals("<p><strong>Important</strong> &lt;b&gt;change&lt;/b&gt;<br>\n<a rel=\"nofollow\" href=\"\">link</a></p>\n",
           details.description());

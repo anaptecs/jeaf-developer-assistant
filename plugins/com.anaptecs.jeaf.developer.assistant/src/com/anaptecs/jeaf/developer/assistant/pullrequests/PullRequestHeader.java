@@ -1,5 +1,6 @@
 package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import org.eclipse.jface.action.Action;
@@ -9,24 +10,28 @@ import org.eclipse.jface.action.ToolBarManager;
 import org.eclipse.jface.dialogs.InputDialog;
 import org.eclipse.jface.layout.GridDataFactory;
 import org.eclipse.jface.layout.GridLayoutFactory;
+import org.eclipse.jface.preference.JFacePreferences;
 import org.eclipse.jface.resource.ImageDescriptor;
+import org.eclipse.jface.resource.JFaceColors;
 import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.jface.resource.ResourceLocator;
 import org.eclipse.jface.window.Window;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Label;
+import org.eclipse.swt.widgets.Link;
 import org.eclipse.swt.widgets.ToolBar;
 
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.MergeState;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
 
 /**
- * Title of a pull request and below the buttons to review and merge it.
+ * Part of the editor above the tabs: title, buttons to review and merge the pull request, branches and problems.
  */
-final class PullRequestTitleBar extends Composite {
+final class PullRequestHeader extends Composite {
   private static final int COMMENT_LINES = 6;
 
   private final PullRequestSession session;
@@ -45,7 +50,12 @@ final class PullRequestTitleBar extends Composite {
 
   private final IAction refresh;
 
-  PullRequestTitleBar( Composite parent, PullRequestSession session ) {
+  /**
+   * Only visible if there are problems.
+   */
+  private final Label problems;
+
+  PullRequestHeader( Composite parent, PullRequestSession session ) {
     super(parent, SWT.NONE);
     this.session = session;
     refresh = createAction("Refresh", "refresh", session::refresh);
@@ -57,15 +67,62 @@ final class PullRequestTitleBar extends Composite {
     GridLayoutFactory.fillDefaults().margins(16, 6).spacing(0, 4).applyTo(this);
     Label title = new Label(this, SWT.WRAP);
     title.setFont(JFaceResources.getHeaderFont());
-    // & would be a mnemonic
-    title.setText((session.pullRequest().title() + " #" + session.pullRequest().number()).replace("&", "&&"));
+    title.setText(escape(session.pullRequest().title() + " #" + session.pullRequest().number()));
     GridDataFactory.fillDefaults().align(SWT.FILL, SWT.CENTER).grab(true, false).applyTo(title);
     ToolBar toolBar = createToolBar();
     // Texts are gray by default on macOS
     toolBar.setForeground(title.getForeground());
     GridDataFactory.fillDefaults().align(SWT.BEGINNING, SWT.CENTER).applyTo(toolBar);
-    session.addListener(this::updateButtons);
+    createBranches();
+    createDates();
+    problems = new Label(this, SWT.WRAP);
+    problems.setForeground(JFaceColors.getErrorText(getDisplay()));
+    GridDataFactory.fillDefaults().grab(true, false).applyTo(problems);
+    session.addListener(this::updateHeader);
+    updateHeader();
+  }
+
+  private void createBranches( ) {
+    PullRequest pullRequest = session.pullRequest();
+    Link branches = new Link(this, SWT.WRAP);
+    branches.setText("<a>#" + pullRequest.number() + "</a> " + (pullRequest.draft() ? "(Draft) " : "")
+        + escape(pullRequest.repository().fullName() + ": " + pullRequest.sourceBranch() + " \u2192 "
+            + pullRequest.targetBranch()));
+    branches.setToolTipText("Open the pull request in the browser");
+    branches.addSelectionListener(
+        SelectionListener.widgetSelectedAdapter(event -> WebLinks.open(pullRequest.webURL(), getShell())));
+    GridDataFactory.fillDefaults().grab(true, false).applyTo(branches);
+  }
+
+  private void createDates( ) {
+    PullRequest pullRequest = session.pullRequest();
+    Label dates = new Label(this, SWT.WRAP);
+    dates.setText(escape("Created by " + pullRequest.author() + " on " + PullRequestPage.DATE.format(pullRequest.created())
+        + ", updated on " + PullRequestPage.DATE.format(pullRequest.updated())));
+    dates.setForeground(JFaceResources.getColorRegistry().get(JFacePreferences.QUALIFIER_COLOR));
+    GridDataFactory.fillDefaults().grab(true, false).applyTo(dates);
+  }
+
+  /**
+   * & would be a mnemonic.
+   */
+  private static String escape( String text ) {
+    return text.replace("&", "&&");
+  }
+
+  private void updateHeader( ) {
     updateButtons();
+    List<String> messages = new ArrayList<>();
+    if (session.hasNewCommits()) {
+      messages.add(PullRequestServer.NEW_COMMITS);
+    }
+    if (session.details().value() != null) {
+      messages.addAll(session.details().value().problems());
+    }
+    problems.setText(escape(String.join("\n", messages)));
+    problems.setVisible(!messages.isEmpty());
+    ((GridData) problems.getLayoutData()).exclude = messages.isEmpty();
+    problems.requestLayout();
   }
 
   private ToolBar createToolBar( ) {

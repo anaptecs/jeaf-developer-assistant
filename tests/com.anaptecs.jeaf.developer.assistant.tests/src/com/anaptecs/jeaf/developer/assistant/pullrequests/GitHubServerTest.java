@@ -256,7 +256,6 @@ class GitHubServerTest {
       PullRequestDetails details = loadDetails(server);
 
       assertTrue(server.requests.get(0).body().contains("\"owner\":\"anaptecs\",\"name\":\"a\",\"number\":7"));
-      assertEquals(Instant.parse("2026-12-19T08:00:00Z"), details.created());
       assertEquals("<p><b>Important</b> change</p>", details.description());
       // Review of "anna" was requested again, replies of the author don't count
       assertEquals(List.of(new Reviewer("anna", ReviewStatus.PENDING), new Reviewer("ben", ReviewStatus.CHANGES_REQUESTED),

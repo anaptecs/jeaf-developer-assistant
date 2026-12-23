@@ -3,6 +3,8 @@ package com.anaptecs.jeaf.developer.assistant.pullrequests;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.IAction;
+import org.eclipse.jface.layout.GridDataFactory;
+import org.eclipse.jface.layout.GridLayoutFactory;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.CTabItem;
@@ -38,7 +40,11 @@ public final class PullRequestEditor extends EditorPart {
 
   @Override
   public void createPartControl( Composite parent ) {
-    tabs = new CTabFolder(parent, SWT.BOTTOM | SWT.FLAT);
+    Composite content = new Composite(parent, SWT.NONE);
+    GridLayoutFactory.fillDefaults().spacing(0, 0).applyTo(content);
+    GridDataFactory.fillDefaults().grab(true, false).applyTo(new PullRequestHeader(content, session));
+    tabs = new CTabFolder(content, SWT.TOP | SWT.FLAT);
+    GridDataFactory.fillDefaults().grab(true, true).applyTo(tabs);
     addTab("Overview", new PullRequestOverview(tabs, session, this::showThread));
     changes = new PullRequestChanges(tabs, session, ((PullRequestEditorInput) getEditorInput()).files());
     addTab("Changes", changes);

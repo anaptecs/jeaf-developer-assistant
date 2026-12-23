@@ -3,18 +3,16 @@ package com.anaptecs.jeaf.developer.assistant.pullrequests;
 import java.util.function.Consumer;
 
 import org.eclipse.jface.dialogs.IDialogSettings;
-import org.eclipse.jface.layout.GridDataFactory;
-import org.eclipse.jface.layout.GridLayoutFactory;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.widgets.Composite;
-import org.eclipse.swt.widgets.Label;
 import org.eclipse.ui.PlatformUI;
 import org.osgi.framework.FrameworkUtil;
 
 import com.google.gson.JsonObject;
 
 /**
- * Details of a pull request with buttons to review and merge it.
+ * Details of a pull request.
  */
 final class PullRequestOverview extends Composite {
   /**
@@ -42,11 +40,8 @@ final class PullRequestOverview extends Composite {
     super(parent, SWT.NONE);
     this.session = session;
     this.threadOpener = threadOpener;
-    GridLayoutFactory.fillDefaults().spacing(0, 0).applyTo(this);
-    GridDataFactory.fillDefaults().grab(true, false).applyTo(new PullRequestTitleBar(this, session));
-    GridDataFactory.fillDefaults().grab(true, false).applyTo(new Label(this, SWT.SEPARATOR | SWT.HORIZONTAL));
+    setLayout(new FillLayout());
     page = new PageBrowser(this, this::receive);
-    GridDataFactory.fillDefaults().grab(true, true).applyTo(page);
     session.addListener(this::updatePage);
     updatePage();
   }
@@ -62,8 +57,8 @@ final class PullRequestOverview extends Composite {
     }
     else {
       token = PageScript.createToken();
-      page.showPage(colors -> PullRequestPage.create(session.pullRequest(), details.value(), session.hasNewCommits(),
-          getStatusWidth(), token, colors));
+      page.showPage(
+          theme -> PullRequestPage.create(session.pullRequest(), details.value(), getStatusWidth(), token, theme));
     }
   }
 

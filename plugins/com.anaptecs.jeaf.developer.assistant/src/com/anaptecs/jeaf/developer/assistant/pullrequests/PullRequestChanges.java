@@ -29,17 +29,21 @@ import org.eclipse.jface.viewers.LabelProvider;
 import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.jface.viewers.StyledString;
 import org.eclipse.jface.viewers.TreeViewer;
+import org.eclipse.jgit.diff.DiffEntry.ChangeType;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.SWTException;
 import org.eclipse.swt.browser.ProgressListener;
 import org.eclipse.swt.custom.CLabel;
 import org.eclipse.swt.custom.SashForm;
 import org.eclipse.swt.custom.ViewForm;
+import org.eclipse.swt.events.ControlAdapter;
+import org.eclipse.swt.events.ControlEvent;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Link;
+import org.eclipse.swt.widgets.Tree;
 import org.eclipse.ui.ISharedImages;
 import org.eclipse.ui.PlatformUI;
 
@@ -149,7 +153,7 @@ final class PullRequestChanges extends Composite {
       return;
     }
 
-    SashForm sash = new SashForm(this, SWT.HORIZONTAL);
+    SashForm sash = new SashForm(this, SWT.VERTICAL);
     GridDataFactory.fillDefaults().grab(true, true).applyTo(sash);
     tree = createTree(sash);
     ViewForm frame = new ViewForm(sash, SWT.BORDER);
@@ -157,7 +161,7 @@ final class PullRequestChanges extends Composite {
     frame.setTopRight(createToolBar(frame));
     page = new PageBrowser(frame, this::receive);
     frame.setContent(page);
-    sash.setWeights(1, 4);
+    sash.setWeights(1, 3);
     if (page.getBrowser() != null) {
       page.getBrowser().addProgressListener(ProgressListener.completedAdapter(event -> initialize()));
     }
@@ -172,7 +176,24 @@ final class PullRequestChanges extends Composite {
       }
     });
     tree.setSelection(new StructuredSelection(files.get(0)));
+    scrollToStartWhenShown(tree.getTree());
     session.addListener(this::updateThreads);
+  }
+
+  /**
+   * The tree has no height until the tab is shown for the first time, so the selection is scrolled to its top.
+   */
+  private static void scrollToStartWhenShown( Tree files ) {
+    files.addControlListener(new ControlAdapter() {
+      @Override
+      public void controlResized( ControlEvent event ) {
+        if (files.getClientArea().height > 0) {
+          files.removeControlListener(this);
+          files.setTopItem(files.getItem(0));
+          files.showSelection();
+        }
+      }
+    });
   }
 
   private static List<Folder> createFolders( List<ChangedFile> files ) {
@@ -302,8 +323,10 @@ final class PullRequestChanges extends Composite {
         return new StyledString(folder.name());
       }
       ChangedFile changedFile = (ChangedFile) element;
-      StyledString text = new StyledString(changedFile.name());
-      // Other changes are shown by the icon
+      // Like in the view Git Staging
+      StyledString text = new StyledString(
+          changedFile.entry().getChangeType() == ChangeType.MODIFY ? "> " + changedFile.name() : changedFile.name());
+      // Added and deleted files are shown by the icon
       if (!changedFile.path().equals(changedFile.previousPath())) {
         text.append(" " + changedFile.kind(), StyledString.QUALIFIER_STYLER);
       }
@@ -318,11 +341,12 @@ final class PullRequestChanges extends Composite {
     @Override
     public Image getImage( Object element ) {
       if (element instanceof ChangedFile changedFile) {
-        return icons.getImage(FileIcons.get(changedFile.name()), switch (changedFile.entry().getChangeType()) {
-          case ADD -> Differencer.ADDITION;
-          case DELETE -> Differencer.DELETION;
-          default -> Differencer.NO_CHANGE;
-        });
+        return switch (changedFile.entry().getChangeType()) {
+          case ADD -> icons.getImage(FileIcons.get(changedFile.name()), Differencer.ADDITION);
+          case DELETE -> icons.getImage(FileIcons.get(changedFile.name()), Differencer.DELETION);
+          case MODIFY -> icons.getImage(FileIcons.getModified(changedFile.name()), Differencer.NO_CHANGE);
+          default -> icons.getImage(FileIcons.get(changedFile.name()), Differencer.NO_CHANGE);
+        };
       }
       // All icons of a tree need the same width
       return icons.getImage(PlatformUI.getWorkbench().getSharedImages().getImage(ISharedImages.IMG_OBJ_FOLDER),

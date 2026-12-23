@@ -46,6 +46,7 @@ import org.eclipse.swt.widgets.Combo;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Event;
+import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Text;
 import org.eclipse.swt.widgets.ToolBar;
 import org.eclipse.swt.widgets.ToolItem;
@@ -174,11 +175,11 @@ class PullRequestJobsTest {
         assertEquals(0, tabs.getSelectionIndex());
         Tree files = find(tabs, Tree.class, tree -> true);
         assertEquals(List.of("project", "project/docs"), Stream.of(files.getItems()).map(TreeItem::getText).toList());
-        assertEquals(List.of("Hello.java (2)"),
+        assertEquals(List.of("> Hello.java (2)"),
             Stream.of(files.getItem(0).getItems()).map(TreeItem::getText).toList());
-        assertEquals("Hello.java (2)", files.getSelection()[0].getText());
+        assertEquals("> Hello.java (2)", files.getSelection()[0].getText());
         CompareConfiguration icons = new CompareConfiguration();
-        assertSame(icons.getImage(FileIcons.get("Hello.java"), Differencer.NO_CHANGE),
+        assertSame(icons.getImage(FileIcons.getModified("Hello.java"), Differencer.NO_CHANGE),
             files.getItem(0).getItem(0).getImage());
         assertSame(icons.getImage(FileIcons.get("Added.txt"), Differencer.ADDITION),
             files.getItem(1).getItem(0).getImage());
@@ -189,6 +190,8 @@ class PullRequestJobsTest {
       ui(( ) -> {
         tabs.setSelection(1);
         editor.setFocus();
+        Tree files = find(tabs, Tree.class, tree -> true);
+        assertSame(files.getItem(0), files.getTopItem());
       });
       close(editor);
     }
@@ -221,7 +224,8 @@ class PullRequestJobsTest {
       waitFor(( ) -> enabledActions(tabs).contains("Refresh"), "Details were not loaded");
       ui(( ) -> assertEquals(List.of("Withdraw Review", "Refresh"), enabledActions(tabs)));
       Browser overview = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
-      waitFor(( ) -> overview.getText().contains(PullRequestServer.NEW_COMMITS), "Hint is not shown");
+      waitFor(( ) -> find(tabs.getParent(), Label.class,
+          label -> label.getVisible() && label.getText().contains(PullRequestServer.NEW_COMMITS)) != null, "Hint is not shown");
       // Only for changes on the server
       assertEquals(1, changes.get());
       close(editor);
@@ -669,7 +673,7 @@ class PullRequestJobsTest {
   }
 
   private static ToolBar buttons( CTabFolder tabs ) {
-    return find(tabs.getItem(0).getControl(), ToolBar.class, buttons -> true);
+    return find(tabs.getParent(), ToolBar.class, buttons -> true);
   }
 
   private static List<String> enabledActions( CTabFolder tabs ) {

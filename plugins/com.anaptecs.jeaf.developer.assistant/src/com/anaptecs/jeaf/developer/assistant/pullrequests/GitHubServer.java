@@ -96,7 +96,7 @@ final class GitHubServer implements PullRequestServer {
         repository(owner: $owner, name: $name) {
           viewerDefaultMergeMethod mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge
           pullRequest(number: $number) {
-            createdAt bodyHTML state mergeable mergeStateStatus headRefOid
+            bodyHTML state mergeable mergeStateStatus headRefOid
             headRepository { viewerPermission }
             mergeHeadline: viewerMergeHeadlineText(mergeType: MERGE) mergeBody: viewerMergeBodyText(mergeType: MERGE)
             squashHeadline: viewerMergeHeadlineText(mergeType: SQUASH) squashBody: viewerMergeBodyText(mergeType: SQUASH)
@@ -350,7 +350,7 @@ final class GitHubServer implements PullRequestServer {
     }
     List<Reviewer> reviewers = toReviewers(details, pullRequest.author(), problems);
     List<CommentThread> threads = toThreads(details, problems);
-    return new PullRequestDetails(Instant.parse(details.get("createdAt").getAsString()),
+    return new PullRequestDetails(
         JsonClient.text(details, "bodyHTML"), JsonClient.text(details, "headRefOid"),
         reviewers, toMyReview(response),
         toMergeability(pullRequest(state)), toMergeOptions(repository, details, pullRequest.fromFork()), checks,

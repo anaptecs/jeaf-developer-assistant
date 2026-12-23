@@ -221,7 +221,7 @@ final class BitbucketServer implements PullRequestServer {
           login, executor, problems));
       boolean reviewStarted =
           allThreads.stream().flatMap(thread -> thread.comments().stream()).anyMatch(Comment::draft);
-      return new PullRequestDetails(Instant.ofEpochMilli(details.get("createdDate").getAsLong()),
+      return new PullRequestDetails(
           Markdown.toHtml(JsonClient.text(details, "description")), lastCommit, toReviewers(details),
           toMyReview(details, login), get(mergeability, new Mergeability(MergeState.UNKNOWN, List.of()), "Merge", problems),
           get(mergeOptions, null, "Merge options", problems),
