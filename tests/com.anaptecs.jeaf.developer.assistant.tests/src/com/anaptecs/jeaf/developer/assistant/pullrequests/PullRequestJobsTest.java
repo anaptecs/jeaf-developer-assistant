@@ -29,6 +29,7 @@ import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.Platform;
+import org.eclipse.jface.action.ActionContributionItem;
 import org.eclipse.jface.action.IAction;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.resource.FontRegistry;
@@ -49,6 +50,7 @@ import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Text;
 import org.eclipse.swt.widgets.ToolBar;
+import org.eclipse.swt.widgets.ToolItem;
 import org.eclipse.swt.widgets.Tree;
 import org.eclipse.swt.widgets.TreeItem;
 import org.eclipse.ui.IEditorPart;
@@ -667,20 +669,24 @@ class PullRequestJobsTest {
   }
 
   private static void click( CTabFolder tabs, String action ) {
-    buttons(tabs).filter(button -> action.equals(button.getText())).findFirst().orElseThrow()
-        .notifyListeners(SWT.Selection, new Event());
+    buttons(tabs).filter(button -> action.equals(name(button))).findFirst().orElseThrow().notifyListeners(SWT.Selection,
+        new Event());
   }
 
   /**
    * @return Buttons of the header.
    */
-  private static Stream<Button> buttons( CTabFolder tabs ) {
-    PullRequestHeader header = find(tabs.getParent(), PullRequestHeader.class, control -> true);
-    return Stream.of(find(header, Button.class, button -> true).getParent().getChildren()).map(Button.class::cast);
+  private static Stream<ToolItem> buttons( CTabFolder tabs ) {
+    return Stream.of(find(tabs.getParent(), ToolBar.class, buttons -> true).getItems())
+        .filter(button -> button.getData() instanceof ActionContributionItem);
+  }
+
+  private static String name( ToolItem button ) {
+    return ((ActionContributionItem) button.getData()).getAction().getText();
   }
 
   private static List<String> enabledActions( CTabFolder tabs ) {
-    return buttons(tabs).filter(Button::getEnabled).map(Button::getText).toList();
+    return buttons(tabs).filter(ToolItem::getEnabled).map(PullRequestJobsTest::name).toList();
   }
 
   @Test

@@ -4,8 +4,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.eclipse.jface.action.Action;
-import org.eclipse.jface.action.ActionContributionItem;
 import org.eclipse.jface.action.IAction;
+import org.eclipse.jface.action.Separator;
+import org.eclipse.jface.action.ToolBarManager;
 import org.eclipse.jface.dialogs.InputDialog;
 import org.eclipse.jface.layout.GridDataFactory;
 import org.eclipse.jface.layout.GridLayoutFactory;
@@ -19,17 +20,17 @@ import org.eclipse.jface.window.Window;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.layout.GridData;
-import org.eclipse.swt.layout.RowLayout;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Link;
+import org.eclipse.swt.widgets.ToolBar;
 
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.MergeState;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
 
 /**
- * Part of the editor above the tabs: title, branches, problems and buttons to review and merge the pull request.
+ * Part of the editor above the tabs: title, buttons to review and merge the pull request, branches and problems.
  */
 final class PullRequestHeader extends Composite {
   private static final int COMMENT_LINES = 6;
@@ -65,17 +66,17 @@ final class PullRequestHeader extends Composite {
       requestChanges.setText("Request Changes");
     }
     int line = new PixelConverter(this).convertHeightInCharsToPixels(1);
-    GridLayoutFactory.fillDefaults().margins(line, line).spacing(0, line / 2).applyTo(this);
+    GridLayoutFactory.fillDefaults().numColumns(2).margins(line, line).spacing(line, line / 2).applyTo(this);
     Label title = new Label(this, SWT.WRAP);
     title.setFont(JFaceResources.getHeaderFont());
     title.setText(escape(session.pullRequest().title() + " #" + session.pullRequest().number()));
     GridDataFactory.fillDefaults().align(SWT.FILL, SWT.CENTER).grab(true, false).applyTo(title);
+    GridDataFactory.fillDefaults().align(SWT.END, SWT.BEGINNING).applyTo(createToolBar());
     createBranches();
     createDates();
     problems = new Label(this, SWT.WRAP);
     problems.setForeground(JFaceColors.getErrorText(getDisplay()));
-    GridDataFactory.fillDefaults().grab(true, false).applyTo(problems);
-    createButtons(line / 2);
+    GridDataFactory.fillDefaults().grab(true, false).span(2, 1).applyTo(problems);
     session.addListener(this::updateHeader);
     updateHeader();
   }
@@ -89,7 +90,7 @@ final class PullRequestHeader extends Composite {
     branches.setToolTipText("Open the pull request in the browser");
     branches.addSelectionListener(
         SelectionListener.widgetSelectedAdapter(event -> WebLinks.open(pullRequest.webURL(), getShell())));
-    GridDataFactory.fillDefaults().grab(true, false).applyTo(branches);
+    GridDataFactory.fillDefaults().grab(true, false).span(2, 1).applyTo(branches);
   }
 
   private void createDates( ) {
@@ -98,7 +99,7 @@ final class PullRequestHeader extends Composite {
     dates.setText(escape("Created by " + pullRequest.author() + " on " + PullRequestPage.DATE.format(pullRequest.created())
         + ", updated on " + PullRequestPage.DATE.format(pullRequest.updated())));
     dates.setForeground(JFaceResources.getColorRegistry().get(JFacePreferences.QUALIFIER_COLOR));
-    GridDataFactory.fillDefaults().grab(true, false).applyTo(dates);
+    GridDataFactory.fillDefaults().grab(true, false).span(2, 1).applyTo(dates);
   }
 
   /**
@@ -123,22 +124,17 @@ final class PullRequestHeader extends Composite {
     problems.requestLayout();
   }
 
-  /**
-   * Push buttons, because the icons of a tool bar look like the status of the pull request.
-   */
-  private void createButtons( int space ) {
-    Composite buttons = new Composite(this, SWT.NONE);
-    RowLayout layout = new RowLayout();
-    layout.marginLeft = layout.marginRight = layout.marginBottom = 0;
-    layout.marginTop = space;
-    layout.spacing = space;
-    buttons.setLayout(layout);
-    GridDataFactory.fillDefaults().grab(true, false).applyTo(buttons);
-    for (IAction action : List.of(approve, requestChanges, sendComments, withdraw, merge, refresh)) {
-      ActionContributionItem item = new ActionContributionItem(action);
-      item.setMode(ActionContributionItem.MODE_FORCE_TEXT);
-      item.fill(buttons);
+  private ToolBar createToolBar( ) {
+    ToolBarManager manager = new ToolBarManager(SWT.FLAT);
+    for (IAction action : List.of(approve, requestChanges, sendComments, withdraw)) {
+      manager.add(action);
     }
+    manager.add(new Separator());
+    manager.add(merge);
+    manager.add(new Separator());
+    manager.add(refresh);
+    addDisposeListener(event -> manager.dispose());
+    return manager.createControl(this);
   }
 
   private void updateButtons( ) {

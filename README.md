@@ -8,7 +8,7 @@ Collection of tools that improve productivity when working with Eclipse.
   The editor in Eclipse shows title, branches and the buttons to review and merge above its tabs. It shows description, merge status, reviewers, the latest build (other builds of the branch are collapsed), comments and commits on tab *Overview*. Drag the line between both columns to change their width, a double-click restores the default; both columns scroll separately. Click the file of a comment to open it on tab *Changes*. Tab *Changes* shows the changed files in one column together with their comments.
   *+* in front of a line adds a comment, drag it to comment on several lines. Comments are sent immediately or collected and sent together with the review. Type *@* to mention somebody.
   The buttons above the changes and *Navigate → Next / Previous* go to the next or previous difference, also in other files.
-  Pull requests can be approved and merged with the buttons below the title, changes can be requested and the own review can be withdrawn.
+  Pull requests can be approved and merged with the buttons next to the title, changes can be requested and the own review can be withdrawn.
   Open it with *Window → Show View → Other... → JEAF → Pull Requests*.
   The logins stored in EGit are used. For GitHub this has to be a token that is allowed to read pull requests. To review and merge them, it also needs write access to pull requests and contents.
 - **App Nap (macOS only):** App Nap is switched off while Eclipse is running, so that Eclipse is not throttled in the background.
