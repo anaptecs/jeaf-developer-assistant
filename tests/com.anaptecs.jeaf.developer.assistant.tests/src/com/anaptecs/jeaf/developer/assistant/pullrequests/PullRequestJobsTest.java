@@ -49,7 +49,6 @@ import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Text;
 import org.eclipse.swt.widgets.ToolBar;
-import org.eclipse.swt.widgets.ToolItem;
 import org.eclipse.swt.widgets.Tree;
 import org.eclipse.swt.widgets.TreeItem;
 import org.eclipse.ui.IEditorPart;
@@ -668,16 +667,20 @@ class PullRequestJobsTest {
   }
 
   private static void click( CTabFolder tabs, String action ) {
-    Stream.of(buttons(tabs).getItems()).filter(button -> action.equals(button.getText())).findFirst().orElseThrow()
+    buttons(tabs).filter(button -> action.equals(button.getText())).findFirst().orElseThrow()
         .notifyListeners(SWT.Selection, new Event());
   }
 
-  private static ToolBar buttons( CTabFolder tabs ) {
-    return find(tabs.getParent(), ToolBar.class, buttons -> true);
+  /**
+   * @return Buttons of the header.
+   */
+  private static Stream<Button> buttons( CTabFolder tabs ) {
+    PullRequestHeader header = find(tabs.getParent(), PullRequestHeader.class, control -> true);
+    return Stream.of(find(header, Button.class, button -> true).getParent().getChildren()).map(Button.class::cast);
   }
 
   private static List<String> enabledActions( CTabFolder tabs ) {
-    return Stream.of(buttons(tabs).getItems()).filter(ToolItem::getEnabled).map(ToolItem::getText).toList();
+    return buttons(tabs).filter(Button::getEnabled).map(Button::getText).toList();
   }
 
   @Test
