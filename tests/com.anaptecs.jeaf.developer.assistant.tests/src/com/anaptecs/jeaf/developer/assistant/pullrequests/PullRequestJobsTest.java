@@ -29,6 +29,7 @@ import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.Platform;
+import org.eclipse.jface.action.ActionContributionItem;
 import org.eclipse.jface.action.IAction;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.resource.FontRegistry;
@@ -46,6 +47,9 @@ import org.eclipse.swt.widgets.Combo;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Event;
+import org.eclipse.swt.widgets.Label;
+import org.eclipse.swt.widgets.Link;
+import org.eclipse.swt.widgets.Shell;
 import org.eclipse.swt.widgets.Text;
 import org.eclipse.swt.widgets.ToolBar;
 import org.eclipse.swt.widgets.ToolItem;
@@ -64,6 +68,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.anaptecs.jeaf.developer.assistant.UI;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.FakeServer.Request;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.FakeServer.Response;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.BranchDeletion;
@@ -174,11 +179,11 @@ class PullRequestJobsTest {
         assertEquals(0, tabs.getSelectionIndex());
         Tree files = find(tabs, Tree.class, tree -> true);
         assertEquals(List.of("project", "project/docs"), Stream.of(files.getItems()).map(TreeItem::getText).toList());
-        assertEquals(List.of("Hello.java (2)"),
+        assertEquals(List.of("> Hello.java (2)"),
             Stream.of(files.getItem(0).getItems()).map(TreeItem::getText).toList());
-        assertEquals("Hello.java (2)", files.getSelection()[0].getText());
+        assertEquals("> Hello.java (2)", files.getSelection()[0].getText());
         CompareConfiguration icons = new CompareConfiguration();
-        assertSame(icons.getImage(FileIcons.get("Hello.java"), Differencer.NO_CHANGE),
+        assertSame(icons.getImage(FileIcons.getModified("Hello.java"), Differencer.NO_CHANGE),
             files.getItem(0).getItem(0).getImage());
         assertSame(icons.getImage(FileIcons.get("Added.txt"), Differencer.ADDITION),
             files.getItem(1).getItem(0).getImage());
@@ -189,6 +194,8 @@ class PullRequestJobsTest {
       ui(( ) -> {
         tabs.setSelection(1);
         editor.setFocus();
+        Tree files = find(tabs, Tree.class, tree -> true);
+        assertSame(files.getItem(0), files.getTopItem());
       });
       close(editor);
     }
@@ -204,24 +211,34 @@ class PullRequestJobsTest {
       IEditorPart editor = waitForEditor();
       CTabFolder tabs = tabs(editor);
       // Changes were already requested by the user, merge is blocked
-      ui(( ) -> assertEquals(List.of("Approve", "Withdraw Review", "Refresh"), enabledActions(tabs)));
+      ui(( ) -> assertEquals(List.of("Submit Review", "Withdraw Review", "Refresh"), enabledActions(tabs)));
 
-      ui(( ) -> {
-        click(tabs, "Approve");
+      UI.runWithDialog(( ) -> {
+        click(tabs, "Submit Review");
         // No further changes until the answer is there
         assertEquals(List.of(), enabledActions(tabs));
+      }, ( ) -> {
+        Shell dialog = reviewDialog();
+        find(dialog, Text.class, Text::getEditable).setText("Nice");
+        choose(dialog, "Approve");
+        press(dialog, "Submit Review");
       });
       waitFor(( ) -> changes.get() == 1, "Listener was not called");
-      assertEquals(1, server.requests.stream().filter(request -> request.body().contains("\"event\":\"APPROVE\"")).count());
-      ui(( ) -> assertEquals(List.of("Approve", "Withdraw Review", "Refresh"), enabledActions(tabs)));
+      assertEquals(1, server.requests.stream().filter(request -> request.body().contains("\"event\":\"APPROVE\",\"body\":\"Nice\"")).count());
+      ui(( ) -> assertEquals(List.of("Submit Review", "Withdraw Review", "Refresh"), enabledActions(tabs)));
 
       // Tab Changes still shows the old commits
       currentCommit.set("123456");
       ui(( ) -> click(tabs, "Refresh"));
       waitFor(( ) -> enabledActions(tabs).contains("Refresh"), "Details were not loaded");
-      ui(( ) -> assertEquals(List.of("Withdraw Review", "Refresh"), enabledActions(tabs)));
+      ui(( ) -> assertEquals(List.of("Submit Review", "Withdraw Review", "Refresh"), enabledActions(tabs)));
       Browser overview = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
-      waitFor(( ) -> overview.getText().contains(PullRequestServer.NEW_COMMITS), "Hint is not shown");
+      waitFor(( ) -> find(tabs.getParent(), Label.class,
+          label -> label.getVisible() && label.getText().contains(PullRequestServer.NEW_COMMITS)) != null, "Hint is not shown");
+      UI.runWithDialog(( ) -> click(tabs, "Submit Review"), ( ) -> {
+        assertFalse(find(reviewDialog(), Button.class, button -> "Approve".equals(button.getText())).getEnabled());
+        press(reviewDialog(), IDialogConstants.CANCEL_LABEL);
+      });
       // Only for changes on the server
       assertEquals(1, changes.get());
       close(editor);
@@ -306,6 +323,10 @@ class PullRequestJobsTest {
     }
   }
 
+  private static int fontSize( Control control ) {
+    return control.getFont().getFontData()[0].getHeight();
+  }
+
   @Test
   void followFontsOfEclipse( ) throws Exception {
     FontRegistry fonts = JFaceResources.getFontRegistry();
@@ -342,6 +363,12 @@ class PullRequestJobsTest {
       ui(( ) -> {
         fonts.put(JFaceResources.DIALOG_FONT, new FontData[] { new FontData(dialogFont[0].getName(), dialogSize, SWT.NORMAL) });
         fonts.put(JFaceResources.TEXT_FONT, new FontData[] { new FontData("Courier", 21, SWT.NORMAL) });
+      });
+      ui(( ) -> {
+        assertEquals(dialogSize, fontSize(tabs));
+        assertEquals(dialogSize, fontSize(find(tabs.getParent(), Link.class, link -> true)));
+        assertEquals(dialogSize, fontSize(find(tabs.getParent(), ToolBar.class, toolBar -> true)));
+        assertEquals(dialogSize, fontSize(find(tabs.getItem(1).getControl(), Link.class, link -> true)));
       });
       String unit = Platform.OS.isMac() ? "px" : "pt";
       assertNotEquals(defaultSize, script(overview, size));
@@ -610,6 +637,69 @@ class PullRequestJobsTest {
   }
 
   @Test
+  void keepCommentAfterError( ) throws Exception {
+    try (FakeServer server = new FakeServer(request -> Response.ok(request.body().contains("\"mutation(")
+        ? "{\"data\":null,\"errors\":[{\"message\":\"Not allowed.\"}]}" : details()))) {
+      open(server, uri -> Optional.of(new ServerLogin("user", "token")));
+      IEditorPart editor = waitForEditor();
+      CTabFolder tabs = tabs(editor);
+      UI.runWithDialog(( ) -> click(tabs, "Submit Review"), ( ) -> {
+        find(reviewDialog(), Text.class, Text::getEditable).setText("Why?");
+        press(reviewDialog(), "Submit Review");
+      });
+      waitFor(( ) -> enabledActions(tabs).contains("Refresh"), "Review was not finished");
+      UI.runWithDialog(( ) -> click(tabs, "Submit Review"), ( ) -> {
+        assertEquals("Why?", find(reviewDialog(), Text.class, Text::getEditable).getText());
+        press(reviewDialog(), IDialogConstants.CANCEL_LABEL);
+      });
+      close(editor);
+    }
+  }
+
+  @Test
+  void requiredComment( ) throws Exception {
+    PullRequestDetails details = loadDetails();
+    ui(( ) -> {
+      ReviewDialog dialog = new ReviewDialog(PlatformUI.getWorkbench().getActiveWorkbenchWindow().getShell(),
+          PULL_REQUEST, details, null, "");
+      dialog.setBlockOnOpen(false);
+      dialog.open();
+      Shell shell = dialog.getShell();
+      Button submit = find(shell, Button.class, button -> "Submit Review".equals(button.getText()));
+      assertFalse(submit.getEnabled());
+      choose(shell, "Approve");
+      assertTrue(submit.getEnabled());
+      choose(shell, "Request changes");
+      assertFalse(submit.getEnabled());
+      Text comment = find(shell, Text.class, Text::getEditable);
+      comment.setText(" Too long" + comment.getLineDelimiter() + "Split it" + comment.getLineDelimiter());
+      assertTrue(submit.getEnabled());
+      press(shell, "Submit Review");
+      assertEquals(ReviewAction.REQUEST_CHANGES, dialog.getAction());
+      assertEquals("Too long\nSplit it", dialog.getComment());
+    });
+  }
+
+  private static PullRequestDetails loadDetails( ) throws Exception {
+    try (FakeServer server = new FakeServer(request -> Response.ok(GitHubServerTest.DETAILS))) {
+      return new GitHubServer(new JsonClient(), server.uri()).loadDetails(PULL_REQUEST, new ServerLogin("user", "token"));
+    }
+  }
+
+  private static Shell reviewDialog( ) {
+    return Stream.of(PlatformUI.getWorkbench().getDisplay().getShells())
+        .filter(shell -> "Submit Review".equals(shell.getText())).findFirst().orElseThrow();
+  }
+
+  private static void choose( Shell dialog, String text ) {
+    Stream.of("Comment", "Approve", "Request changes").forEach(name -> {
+      Button button = find(dialog, Button.class, choice -> name.equals(choice.getText()));
+      button.setSelection(name.equals(text));
+      button.notifyListeners(SWT.Selection, new Event());
+    });
+  }
+
+  @Test
   void mergeDialog( ) throws Exception {
     MergeMethod squash = new MergeMethod("SQUASH", "Squash and merge", MessageType.COMPLETE, "Title (#7)\n\nText");
     MergeMethod rebase = new MergeMethod("REBASE", "Rebase and merge", MessageType.NONE, "");
@@ -628,7 +718,7 @@ class PullRequestJobsTest {
       Button deleteBranch = find(dialog.getShell(), Button.class, button -> button.getText().startsWith("Delete"));
       assertFalse(deleteBranch.getSelection());
       deleteBranch.setSelection(true);
-      press(dialog, "Merge");
+      press(dialog.getShell(), "Merge");
       assertEquals(new MergeRequest(squash, "Edited", true), dialog.getRequest());
 
       // Branch is deleted by the server
@@ -636,11 +726,11 @@ class PullRequestJobsTest {
       Button checkbox = find(automatic.getShell(), Button.class, button -> button.getText().startsWith("Delete"));
       assertTrue(checkbox.getSelection());
       assertFalse(checkbox.getEnabled());
-      press(automatic, "Merge");
+      press(automatic.getShell(), "Merge");
       assertEquals(new MergeRequest(rebase, "", false), automatic.getRequest());
 
       MergeDialog cancelled = openDialog(options);
-      press(cancelled, IDialogConstants.CANCEL_LABEL);
+      press(cancelled.getShell(), IDialogConstants.CANCEL_LABEL);
       assertNull(cancelled.getRequest());
     });
   }
@@ -658,22 +748,30 @@ class PullRequestJobsTest {
     combo.notifyListeners(SWT.Selection, new Event());
   }
 
-  private static void press( MergeDialog dialog, String text ) {
-    find(dialog.getShell(), Button.class, button -> text.equals(button.getText())).notifyListeners(SWT.Selection,
+  private static void press( Shell dialog, String text ) {
+    find(dialog, Button.class, button -> text.equals(button.getText())).notifyListeners(SWT.Selection,
         new Event());
   }
 
   private static void click( CTabFolder tabs, String action ) {
-    Stream.of(buttons(tabs).getItems()).filter(button -> action.equals(button.getText())).findFirst().orElseThrow()
-        .notifyListeners(SWT.Selection, new Event());
+    buttons(tabs).filter(button -> action.equals(name(button))).findFirst().orElseThrow().notifyListeners(SWT.Selection,
+        new Event());
   }
 
-  private static ToolBar buttons( CTabFolder tabs ) {
-    return find(tabs.getItem(0).getControl(), ToolBar.class, buttons -> true);
+  /**
+   * @return Buttons of the header.
+   */
+  private static Stream<ToolItem> buttons( CTabFolder tabs ) {
+    return Stream.of(find(tabs.getParent(), ToolBar.class, buttons -> true).getItems())
+        .filter(button -> button.getData() instanceof ActionContributionItem);
+  }
+
+  private static String name( ToolItem button ) {
+    return ((ActionContributionItem) button.getData()).getAction().getText();
   }
 
   private static List<String> enabledActions( CTabFolder tabs ) {
-    return Stream.of(buttons(tabs).getItems()).filter(ToolItem::getEnabled).map(ToolItem::getText).toList();
+    return buttons(tabs).filter(ToolItem::getEnabled).map(PullRequestJobsTest::name).toList();
   }
 
   @Test
@@ -777,8 +875,8 @@ class PullRequestJobsTest {
     }
   }
 
-  private static void ui( Runnable task ) {
-    PlatformUI.getWorkbench().getDisplay().syncExec(task);
+  private static void ui( UI.Task task ) {
+    UI.run(task);
   }
 
   private static <T> T getInUI( Callable<T> task ) throws Exception {

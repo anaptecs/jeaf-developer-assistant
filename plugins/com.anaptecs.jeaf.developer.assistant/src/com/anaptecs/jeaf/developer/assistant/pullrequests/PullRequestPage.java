@@ -37,7 +37,7 @@ final class PullRequestPage {
       String codeFamily) {
   }
 
-  private static final DateTimeFormatter DATE =
+  static final DateTimeFormatter DATE =
       DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withZone(ZoneId.systemDefault());
 
   /**
@@ -72,7 +72,6 @@ final class PullRequestPage {
       .good { color: #2da44e; }
       .bad { color: #e5534b; }
       .open { color: #bf8700; }
-      .problem { color: #e5534b; }
       .thread { border: 1px solid rgba(128,128,128,.35); border-radius: 6px; padding: .62rem .92rem; margin: 0 0 .77rem; }
       .reply { margin-left: 1.54rem; padding-top: .46rem; border-top: 1px solid rgba(128,128,128,.2); }
       .text h1, .text h2 { border: none; font-size: 1.15rem; margin: 1.23rem 0 .62rem; }
@@ -89,21 +88,16 @@ final class PullRequestPage {
   }
 
   /**
-   * @param newCommits <code>true</code> if there are new commits since the pull request was opened.
    * @param statusWidth Width of the column with the status in pixels or 0 for the default.
    * @param token See {@link PageScript}.
    */
-  static String create( PullRequest pullRequest, PullRequestDetails details, boolean newCommits, int statusWidth,
-      String token, Theme theme ) {
+  static String create( PullRequest pullRequest, PullRequestDetails details, int statusWidth, String token,
+      Theme theme ) {
     PullRequestPage page = new PullRequestPage();
     page.html.append("<!DOCTYPE html><html><head><meta charset=\"utf-8\">")
         .append("<meta http-equiv=\"Content-Security-Policy\" content=\"").append(PageScript.securityPolicy(token))
         .append("\"><base href=\"").append(escape(pullRequest.webURL())).append("\"><style>")
         .append(style(theme)).append(PageScript.resource("overview.css")).append("</style></head><body>");
-    page.addHeader(pullRequest, details);
-    if (newCommits) {
-      page.html.append("<div class=\"problem\">").append(PullRequestServer.NEW_COMMITS).append("</div>");
-    }
     page.html.append("<div class=\"columns\"")
         .append(statusWidth > 0 ? " style=\"--status-width: " + statusWidth + "px\"" : "").append("><div class=\"main\" tabindex=\"-1\">");
     page.addDescription(details.description());
@@ -113,18 +107,6 @@ final class PullRequestPage {
     page.addStatus(details);
     return page.html.append("</div></div>").append(PageScript.create(token, "overview.js")).append("</body></html>")
         .toString();
-  }
-
-  private void addHeader( PullRequest pullRequest, PullRequestDetails details ) {
-    html.append("<div><a href=\"").append(escape(pullRequest.webURL())).append("\">#").append(pullRequest.number())
-        .append("</a> ").append(pullRequest.draft() ? "<span class=\"badge\">Draft</span> " : "")
-        .append(escape(pullRequest.repository().fullName())).append(": <code>")
-        .append(escape(pullRequest.sourceBranch())).append("</code> → <code>")
-        .append(escape(pullRequest.targetBranch())).append("</code></div><div class=\"muted\">Created by ")
-        .append(escape(pullRequest.author())).append(" on ").append(date(details.created())).append(", updated on ")
-        .append(date(pullRequest.updated())).append("</div>");
-    details.problems()
-        .forEach(problem -> html.append("<div class=\"problem\">").append(escape(problem)).append("</div>"));
   }
 
   private void addStatus( PullRequestDetails details ) {

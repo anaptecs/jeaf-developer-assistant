@@ -1,0 +1,205 @@
+package com.anaptecs.jeaf.developer.assistant.pullrequests;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Stream;
+
+import org.eclipse.jface.action.Action;
+import org.eclipse.jface.action.ActionContributionItem;
+import org.eclipse.jface.action.IAction;
+import org.eclipse.jface.action.Separator;
+import org.eclipse.jface.action.ToolBarManager;
+import org.eclipse.jface.layout.GridDataFactory;
+import org.eclipse.jface.layout.GridLayoutFactory;
+import org.eclipse.jface.layout.PixelConverter;
+import org.eclipse.jface.preference.JFacePreferences;
+import org.eclipse.jface.resource.ImageDescriptor;
+import org.eclipse.jface.resource.JFaceColors;
+import org.eclipse.jface.resource.JFaceResources;
+import org.eclipse.jface.resource.ResourceLocator;
+import org.eclipse.jface.window.Window;
+import org.eclipse.swt.SWT;
+import org.eclipse.swt.events.SelectionListener;
+import org.eclipse.swt.layout.GridData;
+import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Label;
+import org.eclipse.swt.widgets.Link;
+import org.eclipse.swt.widgets.ToolBar;
+
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.MergeState;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
+
+/**
+ * Part of the editor above the tabs: title, buttons to review and merge the pull request, branches and problems.
+ */
+final class PullRequestHeader extends Composite {
+  private final PullRequestSession session;
+
+  private final IAction submitReview = createAction("Submit Review", "submit_review", this::submitReview);
+
+  private final IAction withdraw = createAction("Withdraw Review", "withdraw", this::withdraw);
+
+  private final IAction merge = createAction("Merge...", "merge", this::merge);
+
+  private final IAction refresh;
+
+  /**
+   * Only visible if there are problems.
+   */
+  private final Label problems;
+
+  /**
+   * Kept after an error, so that it doesn't have to be written again.
+   */
+  private String unsentComment = "";
+
+  PullRequestHeader( Composite parent, PullRequestSession session ) {
+    super(parent, SWT.NONE);
+    this.session = session;
+    refresh = createAction("Refresh", "refresh", session::refresh);
+    refresh.setToolTipText("Load the details again");
+    Label title = new Label(this, SWT.WRAP);
+    title.setText(escape(session.pullRequest().title() + " #" + session.pullRequest().number()));
+    GridDataFactory.fillDefaults().align(SWT.FILL, SWT.CENTER).grab(true, false).applyTo(title);
+    GridDataFactory.fillDefaults().align(SWT.END, SWT.BEGINNING).applyTo(createToolBar());
+    createBranches();
+    createDates();
+    problems = new Label(this, SWT.WRAP);
+    problems.setForeground(JFaceColors.getErrorText(getDisplay()));
+    GridDataFactory.fillDefaults().grab(true, false).span(2, 1).applyTo(problems);
+    EclipseFonts.follow(this, JFaceResources.DIALOG_FONT, font -> {
+      Stream.of(getChildren()).filter(control -> control != title).forEach(control -> control.setFont(font));
+      int line = new PixelConverter(font).convertHeightInCharsToPixels(1);
+      GridLayoutFactory.fillDefaults().numColumns(2).margins(line, line).spacing(line, line / 2).applyTo(this);
+      requestLayout();
+    });
+    EclipseFonts.follow(this, JFaceResources.HEADER_FONT, font -> {
+      title.setFont(font);
+      title.requestLayout();
+    });
+    session.addListener(this::updateHeader);
+    updateHeader();
+  }
+
+  private void createBranches( ) {
+    PullRequest pullRequest = session.pullRequest();
+    Link branches = new Link(this, SWT.WRAP);
+    branches.setText("<a>#" + pullRequest.number() + "</a> " + (pullRequest.draft() ? "(Draft) " : "")
+        + escape(pullRequest.repository().fullName() + ": " + pullRequest.sourceBranch() + " \u2192 "
+            + pullRequest.targetBranch()));
+    branches.setToolTipText("Open the pull request in the browser");
+    branches.addSelectionListener(
+        SelectionListener.widgetSelectedAdapter(event -> WebLinks.open(pullRequest.webURL(), getShell())));
+    GridDataFactory.fillDefaults().grab(true, false).span(2, 1).applyTo(branches);
+  }
+
+  private void createDates( ) {
+    PullRequest pullRequest = session.pullRequest();
+    Label dates = new Label(this, SWT.WRAP);
+    dates.setText(escape("Created by " + pullRequest.author() + " on " + PullRequestPage.DATE.format(pullRequest.created())
+        + ", updated on " + PullRequestPage.DATE.format(pullRequest.updated())));
+    dates.setForeground(JFaceResources.getColorRegistry().get(JFacePreferences.QUALIFIER_COLOR));
+    GridDataFactory.fillDefaults().grab(true, false).span(2, 1).applyTo(dates);
+  }
+
+  /**
+   * & would be a mnemonic.
+   */
+  private static String escape( String text ) {
+    return text.replace("&", "&&");
+  }
+
+  private void updateHeader( ) {
+    updateButtons();
+    List<String> messages = new ArrayList<>();
+    if (session.hasNewCommits()) {
+      messages.add(PullRequestServer.NEW_COMMITS);
+    }
+    if (session.details().value() != null) {
+      messages.addAll(session.details().value().problems());
+    }
+    problems.setText(escape(String.join("\n", messages)));
+    problems.setVisible(!messages.isEmpty());
+    ((GridData) problems.getLayoutData()).exclude = messages.isEmpty();
+    problems.requestLayout();
+  }
+
+  private ToolBar createToolBar( ) {
+    // Text next to the icon
+    ToolBarManager manager = new ToolBarManager(SWT.FLAT | SWT.RIGHT);
+    ActionContributionItem submitItem = new ActionContributionItem(submitReview);
+    submitItem.setMode(ActionContributionItem.MODE_FORCE_TEXT);
+    manager.add(submitItem);
+    manager.add(new Separator());
+    manager.add(withdraw);
+    manager.add(new Separator());
+    manager.add(merge);
+    manager.add(new Separator());
+    manager.add(refresh);
+    addDisposeListener(event -> manager.dispose());
+    ToolBar toolBar = manager.createControl(this);
+    // Text would be gray on macOS
+    toolBar.setForeground(getForeground());
+    return toolBar;
+  }
+
+  private void updateButtons( ) {
+    PullRequestDetails current = session.details().value();
+    boolean newCommits = session.hasNewCommits();
+    boolean changeable = session.isIdle() && current != null && current.open();
+    ReviewStatus myReview = current == null ? null : current.myReview();
+    submitReview.setEnabled(session.isIdle() && current != null);
+    withdraw.setEnabled(changeable && myReview != null);
+    merge.setEnabled(changeable && !newCommits && current.mergeability().state() == MergeState.MERGEABLE
+        && current.mergeOptions() != null && !current.mergeOptions().methods().isEmpty());
+    refresh.setEnabled(session.isIdle());
+
+    submitReview.setToolTipText("Comment, approve or request changes" + (current != null && current.reviewStarted()
+        ? " and send your collected comments (" + current.drafts() + ")" : ""));
+    withdraw.setToolTipText("Withdraw your approval or requested changes");
+    merge.setToolTipText(newCommits ? PullRequestServer.NEW_COMMITS
+        : current != null && current.mergeability().state() != MergeState.MERGEABLE ? current.mergeability().state().label
+            : "Merge the pull request");
+  }
+
+  private void submitReview( ) {
+    PullRequestDetails current = session.details().value();
+    String obstacle = !current.open() ? "The pull request is not open"
+        : session.pullRequest().createdByMe() ? "You can't review your own pull request"
+            : session.hasNewCommits() ? PullRequestServer.NEW_COMMITS : null;
+    ReviewDialog dialog = new ReviewDialog(getShell(), session.pullRequest(), current, obstacle, unsentComment);
+    if (dialog.open() == Window.OK) {
+      ReviewAction action = dialog.getAction();
+      String comment = dialog.getComment();
+      session.change("Reviewing", ( server, login ) -> server.review(session.pullRequest(), current.headCommit(), action,
+          comment, current.reviewStarted(), login), error -> unsentComment = error == null ? "" : comment);
+    }
+  }
+
+  private void withdraw( ) {
+    PullRequestDetails current = session.details().value();
+    session.change("Withdrawing review of", ( server, login ) -> server.review(session.pullRequest(),
+        current.headCommit(), ReviewAction.WITHDRAW, "", current.reviewStarted(), login));
+  }
+
+  private void merge( ) {
+    PullRequestDetails current = session.details().value();
+    MergeDialog dialog =
+        new MergeDialog(getShell(), session.pullRequest(), current.mergeOptions(), current.mergeWarnings());
+    if (dialog.open() == Window.OK) {
+      session.change("Merging", ( server, login ) -> server.merge(session.pullRequest(), current.headCommit(),
+          dialog.getRequest(), login));
+    }
+  }
+
+  private static IAction createAction( String text, String icon, Runnable task ) {
+    ImageDescriptor image =
+        ResourceLocator.imageDescriptorFromBundle(PullRequestsView.PLUGIN_ID, "icons/" + icon + ".png").orElseThrow();
+    return new Action(text, image) {
+      @Override
+      public void run( ) {
+        task.run();
+      }
+    };
+  }
+}

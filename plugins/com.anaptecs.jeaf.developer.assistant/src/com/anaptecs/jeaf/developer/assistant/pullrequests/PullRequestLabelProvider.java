@@ -3,6 +3,7 @@ package com.anaptecs.jeaf.developer.assistant.pullrequests;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
 
@@ -14,6 +15,7 @@ import org.eclipse.jface.viewers.ViewerCell;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.Font;
+import org.eclipse.swt.graphics.FontData;
 import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.graphics.RGB;
@@ -61,9 +63,13 @@ final class PullRequestLabelProvider extends OwnerDrawLabelProvider {
 
   private final AuthorPictures pictures;
 
-  private final Font titleFont;
+  private final LocalResourceManager resources;
 
-  private final Font smallFont;
+  private FontData[] tableFont;
+
+  private Font titleFont;
+
+  private Font smallFont;
 
   private List<PullRequest> pullRequests = List.of();
 
@@ -75,10 +81,21 @@ final class PullRequestLabelProvider extends OwnerDrawLabelProvider {
   PullRequestLabelProvider( Table table, AuthorPictures pictures ) {
     this.table = table;
     this.pictures = pictures;
-    LocalResourceManager resources = new LocalResourceManager(JFaceResources.getResources(), table);
-    FontDescriptor font = FontDescriptor.createFrom(table.getFont());
-    titleFont = resources.create(font.setStyle(SWT.BOLD));
-    smallFont = resources.create(font.increaseHeight(-1));
+    resources = new LocalResourceManager(JFaceResources.getResources(), table);
+  }
+
+  /**
+   * Eclipse sets the font of the table after the view was created and whenever the setting is changed.
+   */
+  private void updateFonts( ) {
+    FontData[] current = table.getFont().getFontData();
+    if (!Arrays.equals(current, tableFont)) {
+      tableFont = current;
+      FontDescriptor font = FontDescriptor.createFrom(current);
+      titleFont = resources.create(font.setStyle(SWT.BOLD));
+      smallFont = resources.create(font.increaseHeight(-1));
+      statusWidths = null;
+    }
   }
 
   /**
@@ -100,6 +117,7 @@ final class PullRequestLabelProvider extends OwnerDrawLabelProvider {
 
   @Override
   protected void measure( Event event, Object element ) {
+    updateFonts();
     event.gc.setFont(titleFont);
     int height = event.gc.getFontMetrics().getHeight();
     event.gc.setFont(smallFont);
@@ -124,6 +142,7 @@ final class PullRequestLabelProvider extends OwnerDrawLabelProvider {
 
   @Override
   protected void paint( Event event, Object element ) {
+    updateFonts();
     PullRequest pullRequest = (PullRequest) element;
     GC gc = event.gc;
     gc.setAntialias(SWT.ON);

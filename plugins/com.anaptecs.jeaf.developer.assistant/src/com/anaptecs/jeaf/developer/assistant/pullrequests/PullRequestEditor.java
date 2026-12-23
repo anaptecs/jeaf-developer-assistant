@@ -1,8 +1,14 @@
 package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
+import org.eclipse.compare.CompareUI;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.IAction;
+import org.eclipse.jface.layout.GridDataFactory;
+import org.eclipse.jface.layout.GridLayoutFactory;
+import org.eclipse.jface.layout.PixelConverter;
+import org.eclipse.jface.resource.JFaceResources;
+import org.eclipse.jface.resource.ResourceLocator;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.CTabItem;
@@ -38,10 +44,19 @@ public final class PullRequestEditor extends EditorPart {
 
   @Override
   public void createPartControl( Composite parent ) {
-    tabs = new CTabFolder(parent, SWT.BOTTOM | SWT.FLAT);
-    addTab("Overview", new PullRequestOverview(tabs, session, this::showThread));
+    Composite content = new Composite(parent, SWT.NONE);
+    GridLayoutFactory.fillDefaults().spacing(0, 0).applyTo(content);
+    GridDataFactory.fillDefaults().grab(true, false).applyTo(new PullRequestHeader(content, session));
+    tabs = new CTabFolder(content, SWT.TOP | SWT.FLAT);
+    GridDataFactory.fillDefaults().grab(true, true).applyTo(tabs);
+    EclipseFonts.follow(tabs, JFaceResources.DIALOG_FONT, font -> {
+      tabs.setFont(font);
+      tabs.setTabHeight(new PixelConverter(font).convertHeightInCharsToPixels(2));
+    });
+    addTab("Overview", PullRequestsView.PLUGIN_ID, "icons/pull_request.png",
+        new PullRequestOverview(tabs, session, this::showThread));
     changes = new PullRequestChanges(tabs, session, ((PullRequestEditorInput) getEditorInput()).files());
-    addTab("Changes", changes);
+    addTab("Changes", CompareUI.PLUGIN_ID, "icons/full/eview16/compare_view.png", changes);
     tabs.setSelection(0);
   }
 
@@ -83,9 +98,11 @@ public final class PullRequestEditor extends EditorPart {
     return previousDifference;
   }
 
-  private void addTab( String title, Control control ) {
+  private void addTab( String title, String plugin, String icon, Control control ) {
     CTabItem tab = new CTabItem(tabs, SWT.NONE);
     tab.setText(title);
+    tab.setImage(JFaceResources.getResources()
+        .get(ResourceLocator.imageDescriptorFromBundle(plugin, icon).orElseThrow()));
     tab.setControl(control);
   }
 

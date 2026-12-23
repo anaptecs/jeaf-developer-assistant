@@ -139,7 +139,6 @@ class BitbucketServerTest {
     try (FakeServer server = new FakeServer(BitbucketServerTest::answerDetails)) {
       PullRequestDetails details = loadDetails(server);
 
-      assertEquals(Instant.ofEpochMilli(1766000000000L), details.created());
       // HTML is shown as text and scripts are removed from links
       assertEquals("<p><strong>Important</strong> &lt;b&gt;change&lt;/b&gt;<br>\n<a rel=\"nofollow\" href=\"\">link</a></p>\n",
           details.description());
@@ -197,6 +196,25 @@ class BitbucketServerTest {
       // Other users with a similar name must not be used
       assertTrue(server.requests("PUT").stream()
           .allMatch(request -> request.resource().equals(PULL_REQUEST + "/participants/user_slug")));
+    }
+  }
+
+  @Test
+  void reviewsWithComment( ) throws Exception {
+    try (FakeServer server = new FakeServer(BitbucketServerTest::answerDetails)) {
+      BitbucketServer bitbucket = new BitbucketServer(new JsonClient(), server.uri());
+      bitbucket.review(pullRequest(server), "abcdef", ReviewAction.APPROVE, "Nice", false, LOGIN);
+      bitbucket.review(pullRequest(server), "older", ReviewAction.COMMENT, "Why?", false, LOGIN);
+      assertEquals(List.of("/participants/user_slug {\"status\":\"APPROVED\",\"lastReviewedCommit\":\"abcdef\"}"),
+          changes(server, "PUT"));
+      assertEquals(List.of("/comments {\"text\":\"Nice\"}", "/comments {\"text\":\"Why?\"}"), changes(server, "POST"));
+    }
+    // Comment is sent with the next try
+    try (FakeServer server = new FakeServer(request -> "PUT".equals(request.method())
+        ? new Response(409, "{\"errors\":[{\"message\":\"Not allowed.\"}]}") : answerDetails(request))) {
+      assertThrows(IOException.class, ( ) -> new BitbucketServer(new JsonClient(), server.uri())
+          .review(pullRequest(server), "abcdef", ReviewAction.APPROVE, "Nice", false, LOGIN));
+      assertEquals(List.of(), server.requests("POST"));
     }
   }
 

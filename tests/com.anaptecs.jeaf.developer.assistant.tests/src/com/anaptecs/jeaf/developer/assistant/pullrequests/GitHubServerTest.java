@@ -256,7 +256,6 @@ class GitHubServerTest {
       PullRequestDetails details = loadDetails(server);
 
       assertTrue(server.requests.get(0).body().contains("\"owner\":\"anaptecs\",\"name\":\"a\",\"number\":7"));
-      assertEquals(Instant.parse("2026-12-19T08:00:00Z"), details.created());
       assertEquals("<p><b>Important</b> change</p>", details.description());
       // Review of "anna" was requested again, replies of the author don't count
       assertEquals(List.of(new Reviewer("anna", ReviewStatus.PENDING), new Reviewer("ben", ReviewStatus.CHANGES_REQUESTED),
@@ -333,15 +332,19 @@ class GitHubServerTest {
   @Test
   void reviews( ) throws Exception {
     assertEquals(List.of("addPullRequestReview {\"event\":\"APPROVE\",\"pullRequestId\":\"PR\",\"commitOID\":\"abcdef\"}"),
-        review(ReviewAction.APPROVE, "abcdef"));
+        review(ReviewAction.APPROVE, "abcdef", ""));
     assertEquals(
         List.of("addPullRequestReview {\"event\":\"REQUEST_CHANGES\",\"body\":\"Too long\","
             + "\"pullRequestId\":\"PR\",\"commitOID\":\"abcdef\"}"),
-        review(ReviewAction.REQUEST_CHANGES, "abcdef"));
+        review(ReviewAction.REQUEST_CHANGES, "abcdef", "Too long"));
+    assertEquals(
+        List.of("addPullRequestReview {\"event\":\"COMMENT\",\"body\":\"Nice\","
+            + "\"pullRequestId\":\"PR\",\"commitOID\":\"abcdef\"}"),
+        review(ReviewAction.COMMENT, "abcdef", "Nice"));
     // Own review and not the one of another user
     assertEquals(List.of("dismissPullRequestReview {\"pullRequestReviewId\":\"R2\",\"message\":\"Review withdrawn\"}"),
-        review(ReviewAction.WITHDRAW, "abcdef"));
-    assertEquals(List.of(PullRequestServer.NEW_COMMITS), review(ReviewAction.APPROVE, "older"));
+        review(ReviewAction.WITHDRAW, "abcdef", ""));
+    assertEquals(List.of(PullRequestServer.NEW_COMMITS), review(ReviewAction.APPROVE, "older", ""));
   }
 
   @Test
@@ -404,7 +407,10 @@ class GitHubServerTest {
     // Comments can also be sent if there are new commits
     assertEquals(List.of("submitPullRequestReview {\"event\":\"COMMENT\",\"pullRequestReviewId\":\"PENDING\"}"),
         changeWithReview(server -> server.review(PULL_REQUEST, "older", ReviewAction.COMMENT, "", true, LOGIN)));
-    assertEquals(List.of("There are no collected comments."), review(ReviewAction.COMMENT, "abcdef"));
+    assertEquals(
+        List.of("submitPullRequestReview {\"event\":\"APPROVE\",\"body\":\"Nice\",\"pullRequestReviewId\":\"PENDING\"}"),
+        changeWithReview(server -> server.review(PULL_REQUEST, "abcdef", ReviewAction.APPROVE, "Nice", true, LOGIN)));
+    assertEquals(List.of("There is no comment."), review(ReviewAction.COMMENT, "abcdef", ""));
 
     try (FakeServer server = new FakeServer(request -> Response.ok(withReview(DETAILS)
         .replaceFirst("\"SUBMITTED\"", "\"PENDING\"").replace("\"isOutdated\": false", "\"isOutdated\": true")
@@ -466,8 +472,8 @@ class GitHubServerTest {
     void run( GitHubServer server ) throws Exception;
   }
 
-  private static List<String> review( ReviewAction action, String headCommit ) throws Exception {
-    return change(server -> server.review(PULL_REQUEST, headCommit, action, "Too long", false, LOGIN), "CLEAN", null, null);
+  private static List<String> review( ReviewAction action, String headCommit, String comment ) throws Exception {
+    return change(server -> server.review(PULL_REQUEST, headCommit, action, comment, false, LOGIN), "CLEAN", null, null);
   }
 
   private static List<String> merge( String mergeState, MergeRequest request ) throws Exception {

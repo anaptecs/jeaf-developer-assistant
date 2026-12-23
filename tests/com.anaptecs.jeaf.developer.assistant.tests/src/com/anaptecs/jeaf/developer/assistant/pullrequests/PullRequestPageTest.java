@@ -32,7 +32,7 @@ class PullRequestPageTest {
 
   @Test
   void valuesAreEscaped( ) {
-    String html = create(new PullRequestDetails(Instant.EPOCH, "<p>Text</p>", "abc",
+    String html = create(new PullRequestDetails("<p>Text</p>", "abc",
         List.of(new Reviewer(TAG, ReviewStatus.APPROVED)), null, new Mergeability(MergeState.BLOCKED, List.of(TAG)), null,
         List.of(new Check(TAG, CheckState.FAILED, "https://ci.example.org/?a=1&b=\"" + TAG, TAG, Instant.EPOCH, false),
             new Check("script", CheckState.FAILED, "javascript:alert(1)", "script", null, false)),
@@ -54,7 +54,7 @@ class PullRequestPageTest {
 
   @Test
   void linksAreNotOpenedInNewWindows( ) {
-    String html = create(new PullRequestDetails(Instant.EPOCH,
+    String html = create(new PullRequestDetails(
         "<a target=\"_blank\" rel=\"x\" href=\"https://a.org\">A</a> <code>target=\"_blank\"</code>", "abc", List.of(), null,
         new Mergeability(MergeState.MERGEABLE, List.of()), null, List.of(), List.of(), List.of(), List.of(), false, List.of()));
     assertTrue(html.contains("<a rel=\"x\" href=\"https://a.org\">A</a> <code>target=\"_blank\"</code>"), html);
@@ -63,7 +63,7 @@ class PullRequestPageTest {
   @Test
   void locationsOfComments( ) {
     Comment comment = new Comment("c", "jane", false, false, Instant.EPOCH, "<p>Text</p>", "Text");
-    String html = create(new PullRequestDetails(Instant.EPOCH, "", "abc", List.of(), null,
+    String html = create(new PullRequestDetails("", "abc", List.of(), null,
         new Mergeability(MergeState.MERGEABLE, List.of()), null, List.of(),
         List.of(new CommentThread("T1", new Anchor("src/a/A.java", Side.NEW, 3, Side.NEW, 5, true), false, List.of(comment)),
             new CommentThread("T2", new Anchor("pom.xml", Side.NEW, 0, Side.NEW, 0, false), false, List.of(comment)),
@@ -77,7 +77,7 @@ class PullRequestPageTest {
 
   @Test
   void reviewersByStatusAndName( ) {
-    String html = create(new PullRequestDetails(Instant.EPOCH, "", "abc",
+    String html = create(new PullRequestDetails("", "abc",
         List.of(new Reviewer("R6", ReviewStatus.PENDING), new Reviewer("r5", ReviewStatus.PENDING),
             new Reviewer("R4", ReviewStatus.COMMENTED), new Reviewer("R3", ReviewStatus.CHANGES_REQUESTED),
             new Reviewer("R2", ReviewStatus.APPROVED), new Reviewer("R1", ReviewStatus.APPROVED)),
@@ -114,7 +114,7 @@ class PullRequestPageTest {
    * @return Names of the builds, collapsed sections are separated by |.
    */
   private static String builds( Check... checks ) {
-    String html = create(new PullRequestDetails(Instant.EPOCH, "", "abc", List.of(), null,
+    String html = create(new PullRequestDetails("", "abc", List.of(), null,
         new Mergeability(MergeState.MERGEABLE, List.of()), null, List.of(checks), List.of(), List.of(), List.of(), false,
         List.of()));
     return html.substring(html.indexOf("<h2>Builds</h2>") + "<h2>Builds</h2>".length(), html.indexOf("<h2>Merge"))
@@ -124,7 +124,7 @@ class PullRequestPageTest {
 
   @Test
   void noMergeWarnings( ) {
-    assertEquals(List.of(), new PullRequestDetails(Instant.EPOCH, "", "abc",
+    assertEquals(List.of(), new PullRequestDetails("", "abc",
         List.of(new Reviewer("anna", ReviewStatus.APPROVED), new Reviewer("ben", ReviewStatus.PENDING)), null,
         new Mergeability(MergeState.MERGEABLE, List.of()), null, List.of(), List.of(), List.of(), List.of(), false, List.of())
             .mergeWarnings());
@@ -134,7 +134,7 @@ class PullRequestPageTest {
     return PullRequestPage.create(new PullRequest(
         new RemoteRepository(ServerType.GITHUB, URI.create("https://github.com"), TAG, TAG), 7, TAG, TAG, TAG, TAG,
         Instant.EPOCH, true, false, "https://github.com/a/b/pull/7", false, false,
-        Instant.EPOCH, "", PullRequestSummary.EMPTY), details, false, 0, "secret",
+        Instant.EPOCH, "", PullRequestSummary.EMPTY), details, 0, "secret",
         new Theme("#ffffff", "#000000", "#0000ff", "13px", "12px", "monospace"));
   }
 }

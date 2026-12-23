@@ -19,6 +19,7 @@ import org.eclipse.jface.action.IToolBarManager;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.layout.GridDataFactory;
 import org.eclipse.jface.layout.GridLayoutFactory;
+import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.jface.resource.ResourceLocator;
 import org.eclipse.jface.viewers.LabelProvider;
 import org.eclipse.jface.window.Window;
@@ -71,9 +72,11 @@ public class PullRequestsView extends ViewPart {
     problems.setForeground(parent.getDisplay().getSystemColor(SWT.COLOR_RED));
     GridDataFactory.fillDefaults().grab(true, false).exclude(true).applyTo(problems);
     problems.setVisible(false);
+    EclipseFonts.follow(problems, JFaceResources.DIALOG_FONT, problems::setFont);
 
     pictures = new AuthorPictures(parent.getDisplay(), loader, ( ) -> lists.forEach(PullRequestList::redraw));
     tabs = new CTabFolder(parent, SWT.TOP | SWT.FLAT);
+    EclipseFonts.follow(tabs, EclipseFonts.TAB_FONT, tabs::setFont);
     GridDataFactory.fillDefaults().grab(true, true).applyTo(tabs);
     lists = List.of(
         new PullRequestList(tabs, "To Review", PullRequest::waitingForMyReview,

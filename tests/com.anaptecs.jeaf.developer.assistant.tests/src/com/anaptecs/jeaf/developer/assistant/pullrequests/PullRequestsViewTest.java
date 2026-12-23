@@ -12,11 +12,17 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import org.eclipse.jface.resource.FontRegistry;
+import org.eclipse.jface.resource.JFaceResources;
+import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.CTabItem;
+import org.eclipse.swt.graphics.Font;
+import org.eclipse.swt.graphics.FontData;
+import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
-import org.eclipse.swt.widgets.Display;
+import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Table;
 import org.eclipse.swt.widgets.TableItem;
 import org.eclipse.swt.widgets.Text;
@@ -26,6 +32,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.anaptecs.jeaf.developer.assistant.UI;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CheckState;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Builds;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Label;
@@ -100,6 +107,51 @@ class PullRequestsViewTest {
       assertTrue(labelProvider.getToolTipText(pullRequest(Builds.NONE)).endsWith("\nNo builds"));
       assertFalse(labelProvider.getToolTipText(pullRequest(null)).toLowerCase().contains("builds"));
     });
+  }
+
+  @Test
+  void fonts( ) throws Exception {
+    FontRegistry fonts = JFaceResources.getFontRegistry();
+    ui(( ) -> {
+      FontData[] tabFont = fonts.getFontData(EclipseFonts.TAB_FONT);
+      try {
+        fonts.put(EclipseFonts.TAB_FONT, new FontData[] { new FontData(tabFont[0].getName(), 21, SWT.NORMAL) });
+        assertEquals(21, tabFolder().getFont().getFontData()[0].getHeight());
+      }
+      finally {
+        fonts.put(EclipseFonts.TAB_FONT, tabFont);
+      }
+    });
+
+    // Eclipse changes the font of the table after it was created
+    ui(( ) -> {
+      Table table = table(0);
+      GC gc = new GC(table);
+      Font large = new Font(table.getDisplay(), tableFont(table).getName(), 30, SWT.NORMAL);
+      try {
+        PullRequestLabelProvider labelProvider = new PullRequestLabelProvider(table, null);
+        int height = measure(labelProvider, gc);
+        table.setFont(large);
+        assertTrue(measure(labelProvider, gc) > height);
+        assertEquals(29, gc.getFont().getFontData()[0].getHeight());
+      }
+      finally {
+        table.setFont(null);
+        large.dispose();
+        gc.dispose();
+      }
+    });
+  }
+
+  private static FontData tableFont( Table table ) {
+    return table.getFont().getFontData()[0];
+  }
+
+  private static int measure( PullRequestLabelProvider labelProvider, GC gc ) {
+    Event event = new Event();
+    event.gc = gc;
+    labelProvider.measure(event, null);
+    return event.height;
   }
 
   @Test
@@ -184,26 +236,7 @@ class PullRequestsViewTest {
     assertTrue(description[0].startsWith(expected), description[0]);
   }
 
-  private interface UITask {
-    void run( ) throws Exception;
-  }
-
-  private static void ui( UITask task ) throws Exception {
-    Throwable[] error = new Throwable[1];
-    Display display = PlatformUI.getWorkbench().getDisplay();
-    display.syncExec(( ) -> {
-      try {
-        task.run();
-      }
-      catch (Throwable e) {
-        error[0] = e;
-      }
-    });
-    if (error[0] instanceof Error e) {
-      throw e;
-    }
-    if (error[0] instanceof Exception e) {
-      throw e;
-    }
+  private static void ui( UI.Task task ) {
+    UI.run(task);
   }
 }

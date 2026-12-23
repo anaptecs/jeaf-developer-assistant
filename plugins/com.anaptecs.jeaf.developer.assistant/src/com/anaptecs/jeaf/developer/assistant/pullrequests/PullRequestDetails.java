@@ -18,7 +18,7 @@ import java.util.stream.Collectors;
  * @param reviewStarted <code>true</code> if the user has collected comments that are not visible to others yet.
  * @param problems Messages about details that are missing or incomplete.
  */
-record PullRequestDetails(Instant created, String description, String headCommit, List<Reviewer> reviewers,
+record PullRequestDetails(String description, String headCommit, List<Reviewer> reviewers,
     ReviewStatus myReview, Mergeability mergeability, MergeOptions mergeOptions, List<Check> checks,
     List<CommentThread> threads, List<Commit> commits, List<Person> people, boolean reviewStarted, List<String> problems) {
 
