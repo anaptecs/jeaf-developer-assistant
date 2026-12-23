@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.File;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -24,6 +25,7 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.transport.URIish;
+import org.eclipse.jgit.util.FileUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -65,9 +67,19 @@ class PullRequestBranchTest {
   }
 
   @AfterEach
-  void close( ) {
+  void close( ) throws IOException {
     server.close();
     clone.close();
+    deleteContent(folder);
+  }
+
+  /**
+   * Windows may release files with a delay, JUnit deletes the folder without retry.
+   */
+  static void deleteContent( Path folder ) throws IOException {
+    for (File file : folder.toFile().listFiles()) {
+      FileUtils.delete(file, FileUtils.RECURSIVE | FileUtils.RETRY);
+    }
   }
 
   @Test

@@ -57,10 +57,11 @@ final class PageBrowser extends Composite {
   private Browser createBrowser( Consumer<String> scriptListener ) {
     Browser newBrowser;
     try {
-      newBrowser = new Browser(this, SWT.NONE);
+      // Older Eclipse releases use Internet Explorer on Windows by default, which can't show the pages
+      newBrowser = new Browser(this, Platform.OS.isWindows() ? SWT.EDGE : SWT.NONE);
     }
     catch (SWTError e) {
-      // e.g. WebKit is not installed on Linux
+      // e.g. WebKit (Linux) or WebView2 (Windows) is not installed
       browserError = e.getMessage();
       return null;
     }

@@ -128,6 +128,7 @@ class PullRequestJobsTest {
     });
     project.delete(IResource.NEVER_DELETE_PROJECT_CONTENT, null);
     clone.close();
+    PullRequestBranchTest.deleteContent(folder);
   }
 
   @Test
