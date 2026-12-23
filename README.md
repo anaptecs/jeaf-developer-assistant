@@ -13,7 +13,7 @@ Collection of tools that improve productivity when working with Eclipse.
   The logins stored in EGit are used. For GitHub this has to be a token that is allowed to read pull requests. To review and merge them, it also needs write access to pull requests and contents.
 - **App Nap (macOS only):** App Nap is switched off while Eclipse is running, so that Eclipse is not throttled in the background.
   The Mac can still go to sleep when idle.
-  To disable it, uncheck *JEAF Developer Assistant* in *Settings → General → Startup and Shutdown* and restart Eclipse.
+  It can be switched on and off in *Settings → JEAF Developer Assistant*.
 
 ## Build and Installation
 

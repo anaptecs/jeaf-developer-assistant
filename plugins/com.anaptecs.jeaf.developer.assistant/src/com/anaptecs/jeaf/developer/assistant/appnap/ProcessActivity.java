@@ -21,7 +21,7 @@ final class ProcessActivity {
   }
 
   /**
-   * Begins an activity that lasts until the process ends.
+   * Begins an activity that lasts until it is ended or the process ends.
    *
    * @param reason Reason for the activity, used by macOS for debugging purposes.
    * @return Token of the activity.
@@ -40,6 +40,14 @@ final class ProcessActivity {
     }
     // macOS ends the activity as soon as its token is deallocated
     return send(activity, "retain");
+  }
+
+  /**
+   * @param activity Token returned by {@link #begin(String)}.
+   */
+  static void end( Pointer activity ) {
+    send(send(getClass("NSProcessInfo"), "processInfo"), "endActivity:", activity);
+    send(activity, "release");
   }
 
   private static Pointer getClass( String name ) {

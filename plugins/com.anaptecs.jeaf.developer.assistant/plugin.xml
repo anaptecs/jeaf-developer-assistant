@@ -4,6 +4,19 @@
    <extension point="org.eclipse.ui.startup">
       <startup class="com.anaptecs.jeaf.developer.assistant.appnap.AppNapStartup"/>
    </extension>
+   <extension point="org.eclipse.ui.preferencePages">
+      <page
+            class="com.anaptecs.jeaf.developer.assistant.appnap.SettingsPage"
+            id="com.anaptecs.jeaf.developer.assistant.settings"
+            name="JEAF Developer Assistant">
+         <keywordReference id="com.anaptecs.jeaf.developer.assistant.settings.keywords"/>
+      </page>
+   </extension>
+   <extension point="org.eclipse.ui.keywords">
+      <keyword
+            id="com.anaptecs.jeaf.developer.assistant.settings.keywords"
+            label="App Nap macOS background performance JDA"/>
+   </extension>
    <extension point="org.eclipse.ui.editors">
       <editor
             class="com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestEditor"
