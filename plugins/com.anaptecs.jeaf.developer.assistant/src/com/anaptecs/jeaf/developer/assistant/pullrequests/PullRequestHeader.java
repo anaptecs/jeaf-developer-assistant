@@ -42,7 +42,8 @@ final class PullRequestHeader extends Composite {
 
   private final IAction approve = createAction("Approve", "approve", ( ) -> review("Approving", ReviewAction.APPROVE, ""));
 
-  private final IAction requestChanges = createAction("Request Changes...", "request_changes", this::requestChanges);
+  private final IAction requestChanges = createAction("Request Changes...",
+      "org.eclipse.ltk.ui.refactoring", "icons/full/obj16/text_edit.png", this::requestChanges);
 
   private final IAction withdraw =
       createAction("Withdraw Review", "withdraw", ( ) -> review("Withdrawing review of", ReviewAction.WITHDRAW, ""));
@@ -210,8 +211,11 @@ final class PullRequestHeader extends Composite {
   }
 
   private static IAction createAction( String text, String icon, Runnable task ) {
-    ImageDescriptor image = ResourceLocator
-        .imageDescriptorFromBundle(PullRequestsView.PLUGIN_ID, "icons/" + icon + ".png").orElseThrow();
+    return createAction(text, PullRequestsView.PLUGIN_ID, "icons/" + icon + ".png", task);
+  }
+
+  private static IAction createAction( String text, String plugin, String icon, Runnable task ) {
+    ImageDescriptor image = ResourceLocator.imageDescriptorFromBundle(plugin, icon).orElseThrow();
     return new Action(text, image) {
       @Override
       public void run( ) {
