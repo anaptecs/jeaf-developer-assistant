@@ -24,7 +24,9 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.transport.URIish;
+import org.eclipse.jgit.util.FS;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -48,6 +50,14 @@ class PullRequestBranchTest {
   private Git clone;
 
   private LocalRepository local;
+
+  /**
+   * Otherwise JGit writes to the repositories in the background, while they are deleted.
+   */
+  @BeforeAll
+  static void measureFileSystemFirst( ) {
+    FS.FileStoreAttributes.setBackground(false);
+  }
 
   @BeforeEach
   void createRepositories( ) throws Exception {

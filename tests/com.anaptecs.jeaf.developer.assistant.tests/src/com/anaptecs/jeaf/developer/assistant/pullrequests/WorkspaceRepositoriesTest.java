@@ -9,12 +9,18 @@ import java.util.Set;
 
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.lib.StoredConfig;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class WorkspaceRepositoriesTest {
   @TempDir
   Path folder;
+
+  @BeforeAll
+  static void measureFileSystemFirst( ) {
+    PullRequestBranchTest.measureFileSystemFirst();
+  }
 
   @Test
   void repositoriesOfProjects( ) throws Exception {

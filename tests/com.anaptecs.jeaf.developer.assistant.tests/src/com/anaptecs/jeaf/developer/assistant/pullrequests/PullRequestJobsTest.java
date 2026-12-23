@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
@@ -53,10 +54,12 @@ import org.eclipse.swt.widgets.TreeItem;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IEditorSite;
 import org.eclipse.ui.ISharedImages;
+import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.actions.ActionFactory;
 import org.eclipse.ui.intro.IIntroManager;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -89,6 +92,11 @@ class PullRequestJobsTest {
   private IProject project;
 
   private String headCommit;
+
+  @BeforeAll
+  static void measureFileSystemFirst( ) {
+    PullRequestBranchTest.measureFileSystemFirst();
+  }
 
   @BeforeEach
   void createProject( ) throws Exception {
@@ -139,7 +147,9 @@ class PullRequestJobsTest {
     assertTrue(project.getFile("docs/Added.txt").exists());
     IFile changed = project.getFile("Hello.java");
     assertTrue(changed.isSynchronized(IResource.DEPTH_ZERO));
-    assertTrue(new String(changed.getContents().readAllBytes()).contains("int b"));
+    try (InputStream content = changed.getContents()) {
+      assertTrue(new String(content.readAllBytes()).contains("int b"));
+    }
   }
 
   @Test
@@ -254,6 +264,7 @@ class PullRequestJobsTest {
       assertEquals("" + longWidth, script(page, width));
       assertEquals("1", script(page, lines));
       // Kept after a refresh
+      waitFor(( ) -> PullRequestOverview.getSettings().get(PullRequestOverview.STATUS_WIDTH) != null, "Width was not stored");
       reviewer.set("dora");
       ui(( ) -> click(tabs, "Refresh"));
       waitFor(page, "document.body.textContent.includes('dora')", "Details were not loaded");
@@ -303,7 +314,11 @@ class PullRequestJobsTest {
     try (FakeServer server = new FakeServer(request -> Response.ok(details()))) {
       open(server, uri -> Optional.of(new ServerLogin("user", "token")));
       CTabFolder tabs = tabs(waitForEditor());
-      ui(( ) -> tabs.getShell().setSize(1500, 800));
+      ui(( ) -> {
+        tabs.getShell().setSize(1500, 800);
+        IWorkbenchPage page = PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage();
+        page.setPartState(page.getActivePartReference(), IWorkbenchPage.STATE_MAXIMIZED);
+      });
       Browser overview = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
       Browser diff = getInUI(( ) -> find(tabs.getItem(1).getControl(), Browser.class, browser -> true));
       waitFor(overview, "document.querySelector('.status')", "Details are not shown");
@@ -316,20 +331,27 @@ class PullRequestJobsTest {
       String defaultSize = script(overview, size);
       assertEquals("grid 1", script(overview, columns + " + ' ' + " + lines));
 
+      // Small screens limit the size of the window
+      waitFor(( ) -> overview.getSize().x > tabs.getShell().getSize().x * 0.9, "Editor is not maximized");
+      int width = getInUI(( ) -> overview.getSize().x);
+      waitFor(overview, "Math.abs(innerWidth - " + width + ") < 3", "Page does not have the size of the editor");
+      // Two columns need 54 times the font size, a point is 4/3 pixels except for macOS
+      int dialogSize = (int) (width / 54 * 0.9 / (Platform.OS.isMac() ? 1 : 4.0 / 3));
+
       // Without loading the pages again
       ui(( ) -> {
-        fonts.put(JFaceResources.DIALOG_FONT, new FontData[] { new FontData(dialogFont[0].getName(), 18, SWT.NORMAL) });
+        fonts.put(JFaceResources.DIALOG_FONT, new FontData[] { new FontData(dialogFont[0].getName(), dialogSize, SWT.NORMAL) });
         fonts.put(JFaceResources.TEXT_FONT, new FontData[] { new FontData("Courier", 21, SWT.NORMAL) });
       });
       String unit = Platform.OS.isMac() ? "px" : "pt";
       assertNotEquals(defaultSize, script(overview, size));
-      assertEquals("18" + unit, script(overview, "document.documentElement.style.fontSize"));
+      assertEquals(dialogSize + unit, script(overview, "document.documentElement.style.fontSize"));
       assertEquals("21" + unit, script(diff, "document.documentElement.style.getPropertyValue('--code-size')"));
       assertTrue(script(diff, code).contains("Courier"), script(diff, code));
       assertEquals("grid 1", script(overview, columns + " + ' ' + " + lines));
 
       // Less space for two columns than with a small font
-      ui(( ) -> tabs.getShell().setSize(1200, 800));
+      ui(( ) -> tabs.getShell().setSize(tabs.getShell().getSize().x * 7 / 10, 800));
       waitFor(overview, columns + " === 'flex'", "Columns are not below each other");
       assertEquals("true", script(overview, "document.documentElement.scrollHeight > innerHeight"));
       assertEquals("1", script(overview, lines));
