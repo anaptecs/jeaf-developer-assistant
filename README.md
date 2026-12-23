@@ -17,7 +17,7 @@ Collection of tools that improve productivity when working with Eclipse.
 
 ## Build and Installation
 
-- **Build:** `mvn clean verify`
+- **Build:** `./mvnw clean verify`
 - **Install:** *Help → Install New Software... → Add... → Local...*, select `site/target/repository`
 
 ## License
