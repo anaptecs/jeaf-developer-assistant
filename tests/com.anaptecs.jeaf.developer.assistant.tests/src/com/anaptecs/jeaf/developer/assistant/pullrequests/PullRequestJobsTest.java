@@ -264,6 +264,7 @@ class PullRequestJobsTest {
       assertEquals("" + longWidth, script(page, width));
       assertEquals("1", script(page, lines));
       // Kept after a refresh
+      waitFor(( ) -> PullRequestOverview.getSettings().get(PullRequestOverview.STATUS_WIDTH) != null, "Width was not stored");
       reviewer.set("dora");
       ui(( ) -> click(tabs, "Refresh"));
       waitFor(page, "document.body.textContent.includes('dora')", "Details were not loaded");
