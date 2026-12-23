@@ -505,15 +505,15 @@ final class GitHubServer implements PullRequestServer {
     JsonObject current = pullRequest(response);
     String pendingReview = pendingReview(current);
     if (action == ReviewAction.COMMENT) {
-      if (pendingReview == null) {
-        throw new IOException("There are no collected comments.");
+      if (pendingReview == null && comment.isEmpty()) {
+        throw new IOException("There is no comment.");
       }
     }
     else {
       PullRequestServer.checkHeadCommit(headCommit, JsonClient.text(current, "headRefOid"));
     }
     input.addProperty("event", action.name());
-    if (action == ReviewAction.REQUEST_CHANGES) {
+    if (!comment.isEmpty()) {
       input.addProperty("body", comment);
     }
     if (pendingReview != null) {

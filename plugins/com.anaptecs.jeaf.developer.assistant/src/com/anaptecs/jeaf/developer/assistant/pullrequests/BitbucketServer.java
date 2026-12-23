@@ -375,10 +375,18 @@ final class BitbucketServer implements PullRequestServer {
         client.put(URI.create(uri + "/review?version=" + current.get("version").getAsInt()), login.asBasic(),
             new JsonObject());
       }
-      if (action == ReviewAction.COMMENT) {
-        return;
-      }
     }
+    if (action != ReviewAction.COMMENT) {
+      changeStatus(uri, headCommit, action, login);
+    }
+    // At the end, so that it is not sent twice if the user tries again after an error
+    if (action != ReviewAction.WITHDRAW && !comment.isEmpty()) {
+      client.post(URI.create(uri + "/comments"), login.asBasic(), createComment(comment, false));
+    }
+  }
+
+  private void changeStatus( URI uri, String headCommit, ReviewAction action, ServerLogin login )
+    throws IOException, InterruptedException {
     JsonObject participant = new JsonObject();
     participant.addProperty("status", switch (action) {
       case APPROVE -> "APPROVED";

@@ -100,25 +100,35 @@ final class PullRequestSession {
 
   void refresh( ) {
     run("Loading", ( ) -> {
-    }, false);
+    }, error -> {
+    });
   }
 
   /**
    * Changes the pull request, errors are shown in a dialog.
    */
   void change( String name, PullRequestLoader.Change change ) {
-    run(name, ( ) -> loader.change(pullRequest, change), true);
+    change(name, change, error -> {
+    });
   }
 
-  private void run( String name, PullRequestActionJob.Action action, boolean change ) {
+  /**
+   * @param result Receives the error message or <code>null</code> before the listeners are called.
+   */
+  void change( String name, PullRequestLoader.Change change, Consumer<String> result ) {
+    run(name, ( ) -> loader.change(pullRequest, change), error -> {
+      result.accept(error);
+      changeListener.run();
+    });
+  }
+
+  private void run( String name, PullRequestActionJob.Action action, Consumer<String> result ) {
     idle = false;
     notifyListeners();
     PullRequestActionJob job = createJob(name, action, ( newDetails, error ) -> {
       idle = true;
+      result.accept(error);
       update(newDetails);
-      if (change) {
-        changeListener.run();
-      }
     });
     // Shows progress and errors in a dialog
     job.setUser(true);

@@ -48,6 +48,7 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Label;
+import org.eclipse.swt.widgets.Shell;
 import org.eclipse.swt.widgets.Text;
 import org.eclipse.swt.widgets.ToolBar;
 import org.eclipse.swt.widgets.ToolItem;
@@ -208,25 +209,39 @@ class PullRequestJobsTest {
       IEditorPart editor = waitForEditor();
       CTabFolder tabs = tabs(editor);
       // Changes were already requested by the user, merge is blocked
-      ui(( ) -> assertEquals(List.of("Approve", "Withdraw Review", "Refresh"), enabledActions(tabs)));
+      ui(( ) -> assertEquals(List.of("Submit Review", "Withdraw Review", "Refresh"), enabledActions(tabs)));
 
       ui(( ) -> {
-        click(tabs, "Approve");
+        // Called while the dialog is open
+        tabs.getDisplay().asyncExec(( ) -> {
+          Shell dialog = reviewDialog();
+          find(dialog, Text.class, Text::getEditable).setText("Nice");
+          choose(dialog, "Approve");
+          press(dialog, "Submit Review");
+        });
+        click(tabs, "Submit Review");
         // No further changes until the answer is there
         assertEquals(List.of(), enabledActions(tabs));
       });
       waitFor(( ) -> changes.get() == 1, "Listener was not called");
-      assertEquals(1, server.requests.stream().filter(request -> request.body().contains("\"event\":\"APPROVE\"")).count());
-      ui(( ) -> assertEquals(List.of("Approve", "Withdraw Review", "Refresh"), enabledActions(tabs)));
+      assertEquals(1, server.requests.stream().filter(request -> request.body().contains("\"event\":\"APPROVE\",\"body\":\"Nice\"")).count());
+      ui(( ) -> assertEquals(List.of("Submit Review", "Withdraw Review", "Refresh"), enabledActions(tabs)));
 
       // Tab Changes still shows the old commits
       currentCommit.set("123456");
       ui(( ) -> click(tabs, "Refresh"));
       waitFor(( ) -> enabledActions(tabs).contains("Refresh"), "Details were not loaded");
-      ui(( ) -> assertEquals(List.of("Withdraw Review", "Refresh"), enabledActions(tabs)));
+      ui(( ) -> assertEquals(List.of("Submit Review", "Withdraw Review", "Refresh"), enabledActions(tabs)));
       Browser overview = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
       waitFor(( ) -> find(tabs.getParent(), Label.class,
           label -> label.getVisible() && label.getText().contains(PullRequestServer.NEW_COMMITS)) != null, "Hint is not shown");
+      ui(( ) -> {
+        tabs.getDisplay().asyncExec(( ) -> {
+          assertFalse(find(reviewDialog(), Button.class, button -> "Approve".equals(button.getText())).getEnabled());
+          press(reviewDialog(), IDialogConstants.CANCEL_LABEL);
+        });
+        click(tabs, "Submit Review");
+      });
       // Only for changes on the server
       assertEquals(1, changes.get());
       close(editor);
@@ -615,6 +630,77 @@ class PullRequestJobsTest {
   }
 
   @Test
+  void keepCommentAfterError( ) throws Exception {
+    try (FakeServer server = new FakeServer(request -> Response.ok(request.body().contains("\"mutation(")
+        ? "{\"data\":null,\"errors\":[{\"message\":\"Not allowed.\"}]}" : details()))) {
+      open(server, uri -> Optional.of(new ServerLogin("user", "token")));
+      IEditorPart editor = waitForEditor();
+      CTabFolder tabs = tabs(editor);
+      ui(( ) -> {
+        tabs.getDisplay().asyncExec(( ) -> {
+          find(reviewDialog(), Text.class, Text::getEditable).setText("Why?");
+          press(reviewDialog(), "Submit Review");
+        });
+        click(tabs, "Submit Review");
+      });
+      waitFor(( ) -> enabledActions(tabs).contains("Refresh"), "Review was not finished");
+      AtomicReference<String> comment = new AtomicReference<>();
+      ui(( ) -> {
+        tabs.getDisplay().asyncExec(( ) -> {
+          comment.set(find(reviewDialog(), Text.class, Text::getEditable).getText());
+          press(reviewDialog(), IDialogConstants.CANCEL_LABEL);
+        });
+        click(tabs, "Submit Review");
+      });
+      assertEquals("Why?", comment.get());
+      close(editor);
+    }
+  }
+
+  @Test
+  void requiredComment( ) throws Exception {
+    PullRequestDetails details = loadDetails();
+    ui(( ) -> {
+      ReviewDialog dialog = new ReviewDialog(PlatformUI.getWorkbench().getActiveWorkbenchWindow().getShell(),
+          PULL_REQUEST, details, null, "");
+      dialog.setBlockOnOpen(false);
+      dialog.open();
+      Shell shell = dialog.getShell();
+      Button submit = find(shell, Button.class, button -> "Submit Review".equals(button.getText()));
+      assertFalse(submit.getEnabled());
+      choose(shell, "Approve");
+      assertTrue(submit.getEnabled());
+      choose(shell, "Request changes");
+      assertFalse(submit.getEnabled());
+      Text comment = find(shell, Text.class, Text::getEditable);
+      comment.setText(" Too long" + comment.getLineDelimiter() + "Split it" + comment.getLineDelimiter());
+      assertTrue(submit.getEnabled());
+      press(shell, "Submit Review");
+      assertEquals(ReviewAction.REQUEST_CHANGES, dialog.getAction());
+      assertEquals("Too long\nSplit it", dialog.getComment());
+    });
+  }
+
+  private static PullRequestDetails loadDetails( ) throws Exception {
+    try (FakeServer server = new FakeServer(request -> Response.ok(GitHubServerTest.DETAILS))) {
+      return new GitHubServer(new JsonClient(), server.uri()).loadDetails(PULL_REQUEST, new ServerLogin("user", "token"));
+    }
+  }
+
+  private static Shell reviewDialog( ) {
+    return Stream.of(PlatformUI.getWorkbench().getDisplay().getShells())
+        .filter(shell -> "Submit Review".equals(shell.getText())).findFirst().orElseThrow();
+  }
+
+  private static void choose( Shell dialog, String text ) {
+    Stream.of("Comment", "Approve", "Request changes").forEach(name -> {
+      Button button = find(dialog, Button.class, choice -> name.equals(choice.getText()));
+      button.setSelection(name.equals(text));
+      button.notifyListeners(SWT.Selection, new Event());
+    });
+  }
+
+  @Test
   void mergeDialog( ) throws Exception {
     MergeMethod squash = new MergeMethod("SQUASH", "Squash and merge", MessageType.COMPLETE, "Title (#7)\n\nText");
     MergeMethod rebase = new MergeMethod("REBASE", "Rebase and merge", MessageType.NONE, "");
@@ -633,7 +719,7 @@ class PullRequestJobsTest {
       Button deleteBranch = find(dialog.getShell(), Button.class, button -> button.getText().startsWith("Delete"));
       assertFalse(deleteBranch.getSelection());
       deleteBranch.setSelection(true);
-      press(dialog, "Merge");
+      press(dialog.getShell(), "Merge");
       assertEquals(new MergeRequest(squash, "Edited", true), dialog.getRequest());
 
       // Branch is deleted by the server
@@ -641,11 +727,11 @@ class PullRequestJobsTest {
       Button checkbox = find(automatic.getShell(), Button.class, button -> button.getText().startsWith("Delete"));
       assertTrue(checkbox.getSelection());
       assertFalse(checkbox.getEnabled());
-      press(automatic, "Merge");
+      press(automatic.getShell(), "Merge");
       assertEquals(new MergeRequest(rebase, "", false), automatic.getRequest());
 
       MergeDialog cancelled = openDialog(options);
-      press(cancelled, IDialogConstants.CANCEL_LABEL);
+      press(cancelled.getShell(), IDialogConstants.CANCEL_LABEL);
       assertNull(cancelled.getRequest());
     });
   }
@@ -663,8 +749,8 @@ class PullRequestJobsTest {
     combo.notifyListeners(SWT.Selection, new Event());
   }
 
-  private static void press( MergeDialog dialog, String text ) {
-    find(dialog.getShell(), Button.class, button -> text.equals(button.getText())).notifyListeners(SWT.Selection,
+  private static void press( Shell dialog, String text ) {
+    find(dialog, Button.class, button -> text.equals(button.getText())).notifyListeners(SWT.Selection,
         new Event());
   }
 

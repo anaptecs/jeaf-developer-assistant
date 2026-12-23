@@ -60,7 +60,7 @@ interface PullRequestServer {
    * Changes the review of the user. Except when the review is withdrawn, collected comments are published.
    *
    * @param headCommit Commit that was shown to the user. Newer commits must not be reviewed without being noticed.
-   * @param comment Comment, only used if changes are requested.
+   * @param comment Comment on the whole pull request, may be empty. Not used if the review is withdrawn.
    * @param reviewStarted <code>true</code> if there are collected comments.
    */
   void review( PullRequest pullRequest, String headCommit, ReviewAction action, String comment, boolean reviewStarted,

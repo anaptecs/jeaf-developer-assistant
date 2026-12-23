@@ -200,6 +200,25 @@ class BitbucketServerTest {
   }
 
   @Test
+  void reviewsWithComment( ) throws Exception {
+    try (FakeServer server = new FakeServer(BitbucketServerTest::answerDetails)) {
+      BitbucketServer bitbucket = new BitbucketServer(new JsonClient(), server.uri());
+      bitbucket.review(pullRequest(server), "abcdef", ReviewAction.APPROVE, "Nice", false, LOGIN);
+      bitbucket.review(pullRequest(server), "older", ReviewAction.COMMENT, "Why?", false, LOGIN);
+      assertEquals(List.of("/participants/user_slug {\"status\":\"APPROVED\",\"lastReviewedCommit\":\"abcdef\"}"),
+          changes(server, "PUT"));
+      assertEquals(List.of("/comments {\"text\":\"Nice\"}", "/comments {\"text\":\"Why?\"}"), changes(server, "POST"));
+    }
+    // Comment is sent with the next try
+    try (FakeServer server = new FakeServer(request -> "PUT".equals(request.method())
+        ? new Response(409, "{\"errors\":[{\"message\":\"Not allowed.\"}]}") : answerDetails(request))) {
+      assertThrows(IOException.class, ( ) -> new BitbucketServer(new JsonClient(), server.uri())
+          .review(pullRequest(server), "abcdef", ReviewAction.APPROVE, "Nice", false, LOGIN));
+      assertEquals(List.of(), server.requests("POST"));
+    }
+  }
+
+  @Test
   void people( ) throws Exception {
     try (FakeServer server = new FakeServer(
         request -> page(null, "{ \"name\": \"jane\", \"displayName\": \"Jane Doe\" }"))) {
