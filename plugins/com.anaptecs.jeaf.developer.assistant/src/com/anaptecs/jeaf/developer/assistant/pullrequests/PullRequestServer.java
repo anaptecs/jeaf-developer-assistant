@@ -1,10 +1,12 @@
 package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
 import java.io.IOException;
+import java.util.Collection;
 import java.util.List;
 import java.util.function.Consumer;
 
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeRequest;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Check;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mergeability;
 
 /**
@@ -34,6 +36,11 @@ interface PullRequestServer {
    * Waits until the server has checked whether the pull request can be merged. This may take several seconds.
    */
   Mergeability loadMergeability( PullRequest pullRequest, ServerLogin login ) throws IOException, InterruptedException;
+
+  /**
+   * @param commits See {@link PullRequestDetails#unloadedBuilds}.
+   */
+  List<Check> loadBuilds( Collection<String> commits, ServerLogin login ) throws IOException, InterruptedException;
 
   /**
    * @param headCommit Commit that was shown to the user, lines may be different in newer commits.

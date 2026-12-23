@@ -2,15 +2,19 @@ package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
 
 import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.jobs.ISchedulingRule;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.ui.PlatformUI;
 
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Check;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.MergeState;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mergeability;
 
@@ -52,6 +56,11 @@ final class PullRequestSession {
    */
   private String openedCommit;
 
+  /**
+   * Fetches the shown changes if they turn out to be outdated, <code>null</code> if they were already fetched.
+   */
+  private Runnable fetch;
+
   private boolean idle = true;
 
   private boolean disposed;
@@ -76,17 +85,60 @@ final class PullRequestSession {
     });
     detailsJob.setRule(rule);
     detailsJob.schedule();
+    loadChanges(new PullRequestBranch(pullRequest, local), logins, false);
+  }
+
+  /**
+   * @param alwaysFetch <code>false</code> to fetch only if the commits known from the list don't exist locally.
+   */
+  private void loadChanges( PullRequestBranch branch, Logins logins, boolean alwaysFetch ) {
     Job.create("Loading changes of pull request #" + pullRequest.number(), monitor -> {
       AtomicReference<String> headCommit = new AtomicReference<>();
+      AtomicBoolean fetched = new AtomicBoolean();
       Loaded<List<ChangedFile>> loaded = Loaded.of(( ) -> {
-        PullRequestBranch branch = new PullRequestBranch(pullRequest, local);
-        branch.fetch(logins);
+        if (alwaysFetch || !branch.isFetched(pullRequest.sourceCommit(), pullRequest.targetCommit())) {
+          branch.fetch(logins);
+          fetched.set(true);
+        }
         headCommit.set(branch.headCommit());
         return branch.changes();
       });
-      runInUI(( ) -> setFiles(loaded, headCommit.get()));
+      runInUI(( ) -> {
+        if (loaded.error() == null && !fetched.get()) {
+          fetch = ( ) -> loadChanges(branch, logins, true);
+        }
+        if (!isShown(loaded, headCommit.get())) {
+          setFiles(loaded, headCommit.get());
+        }
+      });
       return Status.OK_STATUS;
     }).schedule();
+  }
+
+  private boolean isShown( Loaded<List<ChangedFile>> loaded, String commit ) {
+    List<ChangedFile> shown = files.value();
+    List<ChangedFile> current = loaded.value();
+    return shown != null && current != null && shown.size() == current.size() && commit.equals(openedCommit)
+        && IntStream.range(0, shown.size()).allMatch(i -> shown.get(i).isSameChange(current.get(i)));
+  }
+
+  /**
+   * The list may be older than the details, so that changes without the last commits are shown.
+   */
+  private void updateOutdatedChanges( ) {
+    PullRequestDetails current = details.value();
+    if (fetch == null || current == null || files.isLoading()) {
+      return;
+    }
+    boolean newCommits = !current.headCommit().equals(pullRequest.sourceCommit());
+    if (current.open() && (newCommits || !current.targetCommit().equals(pullRequest.targetCommit()))) {
+      if (newCommits) {
+        files = Loaded.loading();
+        openedCommit = null;
+      }
+      fetch.run();
+    }
+    fetch = null;
   }
 
   private static void runInUI( Runnable task ) {
@@ -99,6 +151,7 @@ final class PullRequestSession {
   void setFiles( Loaded<List<ChangedFile>> newFiles, String commit ) {
     files = newFiles;
     openedCommit = commit;
+    updateOutdatedChanges();
     updateOpenedCommit();
     notifyListeners();
   }
@@ -227,11 +280,27 @@ final class PullRequestSession {
 
   void setDetails( Loaded<PullRequestDetails> newDetails ) {
     details = newDetails;
+    updateOutdatedChanges();
     updateOpenedCommit();
     notifyListeners();
     if (!disposed && newDetails.value() != null && newDetails.value().mergeability().state() == MergeState.CHECKING) {
       loadMergeability();
     }
+  }
+
+  /**
+   * @param result Receives the builds of the commits, not called if the editor was closed.
+   */
+  void loadBuilds( Collection<String> commits, Consumer<Loaded<List<Check>>> result ) {
+    Job.create("Loading builds of pull request #" + pullRequest.number(), monitor -> {
+      Loaded<List<Check>> loaded = Loaded.of(( ) -> loader.loadBuilds(pullRequest, commits));
+      runInUI(( ) -> {
+        if (!disposed) {
+          result.accept(loaded);
+        }
+      });
+      return Status.OK_STATUS;
+    }).schedule();
   }
 
   private void loadMergeability( ) {

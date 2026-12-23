@@ -5,6 +5,7 @@ import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -51,7 +52,8 @@ final class GitHubServer implements PullRequestServer {
 
   private static final String PULL_REQUESTS = "pullRequests(states: OPEN, first: 100, after: %s) {"
       + " pageInfo { hasNextPage endCursor }"
-      + " nodes { id number title url isDraft createdAt updatedAt headRefName baseRefName isCrossRepository"
+      + " nodes { id number title url isDraft createdAt updatedAt headRefName baseRefName headRefOid"
+      + " baseRef { target { oid } } isCrossRepository"
       + " viewerDidAuthor author { login avatarUrl(size: 64) } } }";
 
   /**
@@ -96,7 +98,7 @@ final class GitHubServer implements PullRequestServer {
         repository(owner: $owner, name: $name) {
           viewerDefaultMergeMethod mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge
           pullRequest(number: $number) {
-            bodyHTML state mergeable mergeStateStatus headRefOid
+            bodyHTML state mergeable mergeStateStatus headRefOid baseRef { target { oid } }
             headRepository { viewerPermission }
             mergeHeadline: viewerMergeHeadlineText(mergeType: MERGE) mergeBody: viewerMergeBodyText(mergeType: MERGE)
             squashHeadline: viewerMergeHeadlineText(mergeType: SQUASH) squashBody: viewerMergeBodyText(mergeType: SQUASH)
@@ -350,10 +352,10 @@ final class GitHubServer implements PullRequestServer {
     List<Reviewer> reviewers = toReviewers(details, pullRequest.author(), problems);
     List<CommentThread> threads = toThreads(details, problems);
     return new PullRequestDetails(
-        JsonClient.text(details, "bodyHTML"), JsonClient.text(details, "headRefOid"),
-        reviewers, toMyReview(response),
+        JsonClient.text(details, "bodyHTML"), JsonClient.text(details, "headRefOid"), targetCommit(details), reviewers,
+        toMyReview(response),
         isStateUnknown(details) ? new Mergeability(MergeState.CHECKING, List.of()) : toMergeability(details),
-        toMergeOptions(repository, details, pullRequest.fromFork()), checks,
+        toMergeOptions(repository, details, pullRequest.fromFork()), checks, Map.of(),
         threads, commits, toPeople(pullRequest.author(), reviewers, threads), pendingReview(details) != null,
         List.copyOf(problems));
   }
@@ -764,6 +766,20 @@ final class GitHubServer implements PullRequestServer {
     return contexts;
   }
 
+  /**
+   * @return Empty if the branch was deleted.
+   */
+  private static String targetCommit( JsonObject pullRequest ) {
+    return pullRequest.get("baseRef") instanceof JsonObject branch
+        ? JsonClient.text(branch.getAsJsonObject("target"), "oid") : "";
+  }
+
+  @Override
+  public List<Check> loadBuilds( Collection<String> commits, ServerLogin login ) {
+    // The builds of all commits are part of the details
+    throw new UnsupportedOperationException();
+  }
+
   private static List<Check> toEarlierBuilds( JsonObject commit ) {
     List<Check> builds = new ArrayList<>();
     for (JsonObject suite : buildSuites(commit)) {
@@ -957,6 +973,7 @@ final class GitHubServer implements PullRequestServer {
     return new PullRequest(repository, node.get("number").getAsInt(), node.get("title").getAsString(),
         JsonClient.text(author, "login"),
         node.get("headRefName").getAsString(), node.get("baseRefName").getAsString(),
+        node.get("headRefOid").getAsString(), targetCommit(node),
         Instant.parse(node.get("updatedAt").getAsString()), node.get("isDraft").getAsBoolean(),
         node.get("isCrossRepository").getAsBoolean(), url,
         node.get("viewerDidAuthor").getAsBoolean(), reviewRequests.contains(url),

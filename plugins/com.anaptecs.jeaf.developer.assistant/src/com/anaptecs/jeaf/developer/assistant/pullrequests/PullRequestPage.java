@@ -22,6 +22,7 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mer
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mergeability;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Reviewer;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Builds;
 
 /**
  * HTML page with the details of a pull request.
@@ -112,7 +113,7 @@ final class PullRequestPage {
 
   private void addStatus( PullRequestDetails details ) {
     addTitle("Builds", -1);
-    addChecks(details.checks());
+    addChecks(details);
 
     addTitle("Merge", -1);
     html.append("<div id=\"merge\">").append(createMergeStatus(details.mergeability())).append("</div>");
@@ -147,27 +148,72 @@ final class PullRequestPage {
   }
 
   /**
+   * @param latest Last build of every job, newest first.
+   * @param earlier Builds of earlier commits and builds that were repeated.
+   */
+  private record SortedChecks(List<Check> latest, List<Check> earlier) {
+    static SortedChecks create( List<Check> checks ) {
+      Set<String> jobs = new HashSet<>();
+      SortedChecks result = new SortedChecks(new ArrayList<>(), new ArrayList<>());
+      checks.stream().sorted(Check.NEWEST_FIRST).forEach(
+          check -> (!check.earlier() && jobs.add(check.job()) ? result.latest : result.earlier).add(check));
+      if (result.latest.isEmpty() && !result.earlier.isEmpty()) {
+        // There are no builds for the last commit
+        result.latest.add(result.earlier.remove(0));
+      }
+      return result;
+    }
+  }
+
+  /**
    * Shows the newest build, the other ones are collapsed.
    */
-  private void addChecks( List<Check> checks ) {
-    if (checks.isEmpty()) {
+  private void addChecks( PullRequestDetails details ) {
+    if (details.checks().isEmpty() && details.unloadedBuilds().isEmpty()) {
       html.append("<div class=\"muted\">No builds</div>");
       return;
     }
-    Set<String> jobs = new HashSet<>();
-    List<Check> latest = new ArrayList<>();
-    List<Check> earlier = new ArrayList<>();
-    checks.stream().sorted(Check.NEWEST_FIRST)
-        .forEach(check -> (!check.earlier() && jobs.add(check.job()) ? latest : earlier).add(check));
-    if (latest.isEmpty()) {
-      // There are no builds for the last commit
-      latest.add(earlier.remove(0));
-    }
+    SortedChecks checks = SortedChecks.create(details.checks());
+    List<Check> latest = checks.latest();
     html.append("<div class=\"wrapped builds\">");
-    addCheckTable(latest.subList(0, 1));
-    addCollapsed((latest.size() - 1) + " more", latest.subList(1, latest.size()));
-    addCollapsed(earlier.size() + (earlier.size() == 1 ? " earlier build" : " earlier builds"), earlier);
+    if (!latest.isEmpty()) {
+      addCheckTable(latest.subList(0, 1));
+      addCollapsed((latest.size() - 1) + " more", latest.subList(1, latest.size()));
+    }
+    if (details.unloadedBuilds().isEmpty()) {
+      addCollapsed(earlierBuildsTitle(checks.earlier().size()), checks.earlier());
+    }
+    else {
+      int unloaded = details.unloadedBuilds().values().stream().mapToInt(Builds::count).sum();
+      html.append("<details id=\"earlier-builds\"><summary>")
+          .append(earlierBuildsTitle(checks.earlier().size() + unloaded))
+          .append("</summary><div class=\"muted\">Loading...</div></details>");
+    }
     html.append("</div>");
+  }
+
+  private static String earlierBuildsTitle( int count ) {
+    return count + (count == 1 ? " earlier build" : " earlier builds");
+  }
+
+  /**
+   * Content of the element with the ID earlier-builds after it was expanded.
+   *
+   * @param title <code>null</code> to keep the title.
+   */
+  record EarlierBuilds(String title, String content) {
+  }
+
+  static EarlierBuilds createEarlierBuilds( PullRequestDetails details, Loaded<List<Check>> loaded ) {
+    if (loaded.error() != null) {
+      return new EarlierBuilds(null, "<div>Unable to load the builds: " + escape(loaded.error()) + "</div>");
+    }
+    List<Check> builds = new ArrayList<>(SortedChecks.create(details.checks()).earlier());
+    builds.addAll(loaded.value());
+    builds.sort(Check.NEWEST_FIRST);
+    PullRequestPage page = new PullRequestPage();
+    page.addCheckTable(builds);
+    return new EarlierBuilds(earlierBuildsTitle(builds.size()), page.html.toString());
   }
 
   private void addCollapsed( String title, List<Check> checks ) {

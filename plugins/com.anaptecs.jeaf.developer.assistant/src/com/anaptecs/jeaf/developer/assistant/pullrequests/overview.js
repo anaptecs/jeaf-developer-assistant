@@ -47,6 +47,27 @@ divider.addEventListener('dblclick', () => {
   send({ action: 'resize', width: 0 });
 });
 
+/** Missing if there are no builds that are only loaded on demand. */
+const earlierBuilds = document.getElementById('earlier-builds');
+
+let buildsRequested = false;
+
+earlierBuilds?.addEventListener('toggle', () => {
+  if (earlierBuilds.open && !buildsRequested) {
+    buildsRequested = true;
+    send({ action: 'builds' });
+  }
+});
+
+/** Without title, the builds could not be loaded. They are requested again when they are expanded the next time. */
+function showEarlierBuilds(title, content) {
+  if (title) {
+    earlierBuilds.querySelector('summary').textContent = title;
+  }
+  earlierBuilds.lastElementChild.outerHTML = content;
+  buildsRequested = Boolean(title);
+}
+
 document.addEventListener('click', event => {
   const link = event.target.closest('[data-thread]');
   // Texts of comments are written by others

@@ -6,6 +6,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -138,7 +139,7 @@ final class BitbucketServer implements PullRequestServer {
     }
     List<String> allCommits = commits.values().stream().flatMap(List::stream).distinct().toList();
     Map<String, Builds> buildsByCommit =
-        get(executor.submit(( ) -> loadBuilds(allCommits, login)), null, "Builds are missing", errors);
+        get(executor.submit(( ) -> countBuilds(allCommits, login)), null, "Builds are missing", errors);
     errors.stream().distinct().forEach(problems);
 
     Map<JsonObject, Builds> builds = new HashMap<>();
@@ -158,7 +159,7 @@ final class BitbucketServer implements PullRequestServer {
   /**
    * @return Builds by commit, commits without builds are missing.
    */
-  private Map<String, Builds> loadBuilds( List<String> commits, ServerLogin login ) throws IOException, InterruptedException {
+  private Map<String, Builds> countBuilds( List<String> commits, ServerLogin login ) throws IOException, InterruptedException {
     Map<String, Builds> builds = new HashMap<>();
     for (int i = 0; i < commits.size(); i += COMMITS_PER_REQUEST) {
       JsonArray part = new JsonArray();
@@ -215,15 +216,22 @@ final class BitbucketServer implements PullRequestServer {
           get(drafts, List.of(), "Collected comments", problems), login);
       List<JsonObject> commits = get(commitData, List.of(), "Commits", problems);
       List<Check> allChecks = new ArrayList<>(get(checks, List.of(), "Builds", problems));
-      allChecks.addAll(loadEarlierChecks(commitIDs(commits).stream().filter(id -> !id.equals(lastCommit)).toList(),
-          login, executor, problems));
+      Map<String, Builds> earlierBuilds = countEarlierBuilds(
+          commitIDs(commits).stream().filter(id -> !id.equals(lastCommit)).toList(), login, problems);
+      if (allChecks.isEmpty() && !earlierBuilds.isEmpty()) {
+        // The newest build is always shown
+        String newest = earlierBuilds.keySet().iterator().next();
+        allChecks.addAll(get(executor.submit(( ) -> loadChecks(newest, true, login)), List.of(), "Builds", problems));
+        earlierBuilds.remove(newest);
+      }
       boolean reviewStarted =
           allThreads.stream().flatMap(thread -> thread.comments().stream()).anyMatch(Comment::draft);
       return new PullRequestDetails(
-          Markdown.toHtml(JsonClient.text(details, "description")), lastCommit, toReviewers(details),
+          Markdown.toHtml(JsonClient.text(details, "description")), lastCommit,
+          lastCommit(details, "toRef"), toReviewers(details),
           toMyReview(details, login), new Mergeability(mergeState, List.of()),
           get(mergeOptions, null, "Merge options", problems),
-          allChecks, allThreads,
+          allChecks, earlierBuilds, allThreads,
           commits.stream().map(commit -> toCommit(commit, pullRequest.webURL())).toList(), toPeople(details), reviewStarted,
           problems.stream().distinct().toList());
     }
@@ -470,7 +478,11 @@ final class BitbucketServer implements PullRequestServer {
   }
 
   private static String lastCommit( JsonObject pullRequest ) {
-    return pullRequest.getAsJsonObject("fromRef").get("latestCommit").getAsString();
+    return lastCommit(pullRequest, "fromRef");
+  }
+
+  private static String lastCommit( JsonObject pullRequest, String ref ) {
+    return pullRequest.getAsJsonObject(ref).get("latestCommit").getAsString();
   }
 
   private static MergeOptions toMergeOptions( JsonObject settings ) {
@@ -578,23 +590,49 @@ final class BitbucketServer implements PullRequestServer {
 
   /**
    * @param commits Commits, newest first.
+   * @return Commits with builds in the same order.
    */
-  private List<Check> loadEarlierChecks( List<String> commits, ServerLogin login, ExecutorService executor,
-      List<String> problems ) throws InterruptedException {
-    Map<String, Builds> builds = get(executor.submit(( ) -> loadBuilds(commits, login)), Map.of(), "Builds", problems);
+  private Map<String, Builds> countEarlierBuilds( List<String> commits, ServerLogin login, List<String> problems )
+    throws InterruptedException {
+    Map<String, Builds> builds = Map.of();
+    try {
+      builds = countBuilds(commits, login);
+    }
+    catch (IOException | RuntimeException e) {
+      problems.add("Builds: " + (e instanceof IOException ? e.getMessage() : e.toString()));
+    }
     List<String> commitsWithBuilds = commits.stream().filter(builds::containsKey).toList();
     if (commitsWithBuilds.size() > MAX_COMMITS_WITH_BUILDS) {
       problems.add("Only builds of the last " + MAX_COMMITS_WITH_BUILDS + " commits are shown.");
     }
-    List<Future<List<Check>>> responses = new ArrayList<>();
+    Map<String, Builds> result = new LinkedHashMap<>();
     for (String commit : commitsWithBuilds.subList(0, Math.min(MAX_COMMITS_WITH_BUILDS, commitsWithBuilds.size()))) {
-      responses.add(executor.submit(( ) -> loadChecks(commit, true, login)));
+      result.put(commit, builds.get(commit));
     }
-    List<Check> checks = new ArrayList<>();
-    for (Future<List<Check>> response : responses) {
-      checks.addAll(get(response, List.of(), "Builds", problems));
+    return result;
+  }
+
+  @Override
+  public List<Check> loadBuilds( Collection<String> commits, ServerLogin login )
+    throws IOException, InterruptedException {
+    ExecutorService executor = Executors.newFixedThreadPool(PARALLEL_REQUESTS);
+    try {
+      List<Future<List<Check>>> responses = new ArrayList<>();
+      for (String commit : commits) {
+        responses.add(executor.submit(( ) -> loadChecks(commit, true, login)));
+      }
+      List<Check> checks = new ArrayList<>();
+      for (Future<List<Check>> response : responses) {
+        checks.addAll(response.get());
+      }
+      return checks;
     }
-    return checks;
+    catch (ExecutionException e) {
+      throw e.getCause() instanceof IOException cause ? cause : new IOException(e.getCause().toString(), e.getCause());
+    }
+    finally {
+      executor.shutdownNow();
+    }
   }
 
   private static Check toCheck( JsonObject build, boolean earlier ) {
@@ -783,7 +821,8 @@ final class BitbucketServer implements PullRequestServer {
     return new PullRequest(repository, pullRequest.get("id").getAsInt(), pullRequest.get("title").getAsString(),
         displayName(author),
         pullRequest.getAsJsonObject("fromRef").get("displayId").getAsString(),
-        pullRequest.getAsJsonObject("toRef").get("displayId").getAsString(),
+        pullRequest.getAsJsonObject("toRef").get("displayId").getAsString(), lastCommit(pullRequest),
+        lastCommit(pullRequest, "toRef"),
         Instant.ofEpochMilli(pullRequest.get("updatedDate").getAsLong()), draft, fromFork,
         pullRequest.getAsJsonObject("links").getAsJsonArray("self").get(0).getAsJsonObject().get("href").getAsString(),
         createdByMe.contains(key), waitingForMyReview.contains(key),

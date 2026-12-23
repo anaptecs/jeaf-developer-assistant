@@ -17,6 +17,7 @@ import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
@@ -33,6 +34,7 @@ import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.jface.action.ActionContributionItem;
 import org.eclipse.jface.action.IAction;
@@ -217,7 +219,7 @@ class PullRequestJobsTest {
   }
 
   private static void checkBranches( String sourceBranch, boolean sameLine ) {
-    PullRequest pullRequest = new PullRequest(PULL_REQUEST.repository(), 7, "Title", "jane", sourceBranch, "main",
+    PullRequest pullRequest = new PullRequest(PULL_REQUEST.repository(), 7, "Title", "jane", sourceBranch, "main", "", "",
         Instant.EPOCH, true, false, "", false, false, Instant.EPOCH, "", null);
     Shell shell = new Shell();
     shell.setLayout(new FillLayout());
@@ -259,6 +261,11 @@ class PullRequestJobsTest {
       open(server, uri -> Optional.of(new ServerLogin("user", "token")));
       IEditorPart editor = waitForEditor();
       CTabFolder tabs = tabsWhileLoading(editor);
+      // Inactive windows have no focus
+      ui(( ) -> {
+        tabs.getShell().forceActive();
+        editor.setFocus();
+      });
       // Changes don't wait for the details
       waitFor(( ) -> find(tabs, Tree.class, tree -> true).getItemCount() == 2, "Files are not shown");
       ui(( ) -> {
@@ -275,9 +282,127 @@ class PullRequestJobsTest {
       });
       Browser overview = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
       waitFor(overview, "document.querySelector('.status')", "Details are not shown");
+      if (Platform.OS.isMac()) {
+        // Keys scroll the page. The window may become inactive if another program is used during the test.
+        waitFor(( ) -> tabs.getDisplay().getFocusControl() == overview
+            || tabs.getDisplay().getActiveShell() != tabs.getShell(), "Page has no focus");
+      }
       ui(( ) -> assertEquals("> Hello.java (2)", find(tabs, Tree.class, tree -> true).getSelection()[0].getText()));
       close(editor);
     }
+  }
+
+  @Test
+  void openFetchedPullRequest( ) throws Exception {
+    PullRequest pullRequest = fetchPullRequest();
+    // Another fetch would fail
+    clone.remoteSetUrl().setRemoteName("origin").setRemoteUri(new URIish(folder.resolve("missing").toUri().toString())).call();
+    try (FakeServer server = new FakeServer(request -> Response.ok(details(headCommit, pullRequest.targetCommit())))) {
+      assertEquals(List.of("project/Hello.java", "project/docs/Added.txt"), openAndGetFiles(pullRequest, server));
+    }
+  }
+
+  @Test
+  void openWithOutdatedList( ) throws Exception {
+    PullRequest pullRequest = fetchPullRequest();
+    try (Git git = Git.open(folder.resolve("server").toFile())) {
+      String newCommit = PullRequestBranchTest.commit(git, "project/docs/New.txt", "new\n").name();
+      try (FakeServer server = new FakeServer(request -> Response.ok(details(newCommit, pullRequest.targetCommit())))) {
+        assertEquals(List.of("project/Hello.java", "project/docs/Added.txt", "project/docs/New.txt"),
+            openAndGetFiles(pullRequest, server));
+      }
+
+      // First commit of the source branch is now part of the target branch
+      PullRequest nextPullRequest = fetchPullRequest();
+      git.checkout().setName("main").call();
+      String target = git.merge().include(git.getRepository().resolve(headCommit + "~1")).call().getNewHead().name();
+      try (FakeServer server = new FakeServer(request -> Response.ok(details(newCommit, target)))) {
+        assertEquals(List.of("project/docs/Added.txt", "project/docs/New.txt"), openAndGetFiles(nextPullRequest, server));
+      }
+    }
+  }
+
+  /**
+   * @return Pull request with the commits that were fetched.
+   */
+  private PullRequest fetchPullRequest( ) throws Exception {
+    new PullRequestBranch(PULL_REQUEST, local).fetch(NO_LOGINS);
+    return PullRequestBranchTest.pullRequest(false,
+        clone.getRepository().resolve("origin/" + PULL_REQUEST.sourceBranch()).name(),
+        clone.getRepository().resolve("origin/main").name());
+  }
+
+  private String details( String sourceCommit, String targetCommit ) {
+    return details().replace(headCommit, sourceCommit).replace("fedcba", targetCommit);
+  }
+
+  /**
+   * @return Files that are shown after details and changes were loaded.
+   */
+  private List<String> openAndGetFiles( PullRequest pullRequest, FakeServer server ) throws Exception {
+    open(pullRequest, server, uri -> Optional.of(new ServerLogin("user", "token")), ( ) -> {
+    });
+    IEditorPart editor = waitForEditor();
+    CTabFolder tabs = tabs(editor);
+    // Outdated changes are replaced by a job
+    waitFor(( ) -> Job.getJobManager().find(null).length == 0
+        || Stream.of(Job.getJobManager().find(null)).noneMatch(job -> job.getName().startsWith("Loading changes of pull")),
+        "Changes were not loaded");
+    // Its result may still have to be shown
+    ui(( ) -> {
+    });
+    List<String> files = getInUI(( ) -> {
+      assertTrue(enabledActions(tabs).contains("Refresh"));
+      assertNull(find(tabs.getParent(), Label.class,
+          label -> label.getVisible() && label.getText().contains(PullRequestServer.NEW_COMMITS)));
+      return Stream.of(find(tabs, Tree.class, tree -> true).getItems())
+          .flatMap(folder -> Stream.of(folder.getItems()).map(item -> folder.getText() + "/"
+              + item.getText().replaceAll("^> | \\(\\d+\\)$", ""))).toList();
+    });
+    close(editor);
+    return files;
+  }
+
+  @Test
+  void earlierBuilds( ) throws Exception {
+    AtomicBoolean available = new AtomicBoolean();
+    try (FakeServer server = new FakeServer(request -> request.resource().contains("/commits/older") && !available.get()
+        ? new Response(503, "") : BitbucketServerTest.answerDetails(request))) {
+      PullRequest pullRequest = new PullRequest(
+          new RemoteRepository(ServerType.BITBUCKET_DATA_CENTER, server.uri(), "team", "jobs"), 1, "Title", "jane",
+          PULL_REQUEST.sourceBranch(), "main", "", "", Instant.EPOCH, false, false, "https://git.example.org/pr/1", false,
+          false, Instant.EPOCH, "", PullRequestSummary.EMPTY);
+      open(pullRequest, server, uri -> Optional.of(new ServerLogin("user", "secret")), ( ) -> {
+      });
+      IEditorPart editor = waitForEditor();
+      CTabFolder tabs = tabs(editor);
+      Browser page = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
+      String section = "document.getElementById('earlier-builds')";
+      waitFor(page, section + "?.textContent === '1 earlier buildLoading...'", "Number of builds is not shown");
+      assertEquals(0, earlierBuildRequests(server));
+
+      script(page, section + ".open = true");
+      waitFor(page, section + ".textContent.includes('Unable to load the builds: Server answered with HTTP 503.')",
+          "Error is not shown");
+      // Next try
+      available.set(true);
+      script(page, section + ".open = false");
+      waitFor(page, "!buildsRequested", "Error was not processed");
+      script(page, section + ".open = true");
+      waitFor(page, section + ".open && " + section + ".querySelector('a')?.textContent === 'Build #0'",
+          "Builds are not shown");
+      assertEquals(2, earlierBuildRequests(server));
+
+      // Not loaded again
+      script(page, section + ".open = false");
+      script(page, section + ".open = true");
+      assertEquals("true", script(page, "buildsRequested"));
+      close(editor);
+    }
+  }
+
+  private static long earlierBuildRequests( FakeServer server ) {
+    return server.requests.stream().filter(request -> request.resource().contains("/commits/older")).count();
   }
 
   private static void await( CountDownLatch latch ) {
@@ -960,8 +1085,12 @@ class PullRequestJobsTest {
   }
 
   private void open( FakeServer server, Logins logins, Runnable changeListener ) {
+    open(PULL_REQUEST, server, logins, changeListener);
+  }
+
+  private void open( PullRequest pullRequest, FakeServer server, Logins logins, Runnable changeListener ) {
     ui(( ) -> PullRequestEditor.open(PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage(),
-        new PullRequestSession(PULL_REQUEST, new PullRequestLoader(logins, server.uri()), changeListener), local, logins));
+        new PullRequestSession(pullRequest, new PullRequestLoader(logins, server.uri()), changeListener), local, logins));
   }
 
   /**

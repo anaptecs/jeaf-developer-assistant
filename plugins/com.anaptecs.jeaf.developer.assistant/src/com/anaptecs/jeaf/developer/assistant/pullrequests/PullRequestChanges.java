@@ -94,9 +94,9 @@ final class PullRequestChanges extends Composite {
   private List<ChangedFile> files = List.of();
 
   /**
-   * <code>true</code> as soon as the files or an error are shown.
+   * Shown files or error, still loading at the beginning and while outdated files are replaced.
    */
-  private boolean filesShown;
+  private Loaded<List<ChangedFile>> shownFiles;
 
   /**
    * ID of the conversation that is shown after the files are loaded or <code>null</code>.
@@ -177,7 +177,6 @@ final class PullRequestChanges extends Composite {
     if (page.getBrowser() != null) {
       page.getBrowser().addProgressListener(ProgressListener.completedAdapter(event -> initialize()));
     }
-    page.showMessage("Loading changes...");
     tree.addSelectionChangedListener(event -> {
       if (event.getStructuredSelection().getFirstElement() instanceof ChangedFile selected) {
         select(selected);
@@ -188,12 +187,12 @@ final class PullRequestChanges extends Composite {
   }
 
   private void updateContent( ) {
-    if (!filesShown && !session.files().isLoading()) {
-      filesShown = true;
-      showFiles(session.files());
+    if (shownFiles != session.files()) {
+      shownFiles = session.files();
+      showFiles(shownFiles);
     }
     updateThreads();
-    if (requestedThread != null && filesShown) {
+    if (requestedThread != null && !shownFiles.isLoading()) {
       String thread = requestedThread;
       requestedThread = null;
       showThread(thread);
@@ -201,12 +200,22 @@ final class PullRequestChanges extends Composite {
   }
 
   private void showFiles( Loaded<List<ChangedFile>> loadedFiles ) {
-    if (loadedFiles.error() != null || loadedFiles.value().isEmpty()) {
-      page.showMessage(loadedFiles.error() != null ? "Unable to load the changes: " + loadedFiles.error()
-          : "The pull request contains no changes.");
-      sash.setMaximizedControl(page.getParent());
+    if (loadedFiles.value() == null || loadedFiles.value().isEmpty()) {
+      files = List.of();
+      file = null;
+      diff = null;
+      pageLoaded = false;
+      loading = false;
+      tree.setInput(files);
+      nameLink.setText("");
+      description.setText("");
+      page.showMessage(loadedFiles.isLoading() ? "Loading changes..."
+          : loadedFiles.error() != null ? "Unable to load the changes: " + loadedFiles.error()
+              : "The pull request contains no changes.");
+      sash.setMaximizedControl(loadedFiles.isLoading() ? null : page.getParent());
       return;
     }
+    sash.setMaximizedControl(null);
     List<Folder> folders = createFolders(loadedFiles.value());
     files = folders.stream().flatMap(folder -> folder.files().stream()).toList();
     tree.setInput(folders);
@@ -303,7 +312,7 @@ final class PullRequestChanges extends Composite {
    * Shows a conversation, for outdated ones above the lines.
    */
   void showThread( String id ) {
-    if (!filesShown) {
+    if (shownFiles.isLoading()) {
       requestedThread = id;
       return;
     }

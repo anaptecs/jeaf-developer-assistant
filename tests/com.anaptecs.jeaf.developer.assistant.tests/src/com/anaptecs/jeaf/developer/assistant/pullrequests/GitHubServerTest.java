@@ -11,6 +11,7 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
@@ -53,7 +54,7 @@ class GitHubServerTest {
         "viewerDefaultMergeMethod": "SQUASH", "mergeCommitAllowed": true, "squashMergeAllowed": true,
         "rebaseMergeAllowed": false, "deleteBranchOnMerge": false, "pullRequest": {
         "createdAt": "2026-12-19T08:00:00Z", "bodyHTML": "<p><b>Important</b> change</p>", "state": "OPEN",
-        "headRefOid": "abcdef", "headRepository": { "viewerPermission": "WRITE" },
+        "headRefOid": "abcdef", "baseRef": { "target": { "oid": "fedcba" } }, "headRepository": { "viewerPermission": "WRITE" },
         "mergeHeadline": "Merge pull request #7", "mergeBody": "Title", "squashHeadline": "Title (#7)", "squashBody": "",
         "mergeable": "MERGEABLE", "mergeStateStatus": "BLOCKED",
         "reviewRequests": { "nodes": [ { "requestedReviewer": { "login": "anna" } }, { "requestedReviewer": {} } ] },
@@ -130,7 +131,7 @@ class GitHubServerTest {
       List<PullRequest> pullRequests = load(server, "a", "b");
 
       assertEquals(2, pullRequests.size());
-      assertEquals(new PullRequest(repository("b"), 2, "Title 2", "jane", "feature/x", "main",
+      assertEquals(new PullRequest(repository("b"), 2, "Title 2", "jane", "feature/x", "main", "head", "base",
           Instant.parse("2026-12-20T10:15:00Z"), false, false, "https://github.com/anaptecs/b/pull/2", false, true,
           Instant.parse("2026-12-19T10:15:00Z"), "https://avatars.example.org/1", new PullRequestSummary(
               List.of(new Label("bug", "d73a4a")), List.of("anna"), List.of("ben"), new Builds(3, CheckState.SUCCESSFUL), 5)),
@@ -138,6 +139,8 @@ class GitHubServerTest {
       assertTrue(pullRequests.get(0).createdByMe());
       assertFalse(pullRequests.get(0).waitingForMyReview());
       assertEquals("", pullRequests.get(0).author());
+      // Branch was deleted
+      assertEquals("", pullRequests.get(0).targetCommit());
       assertEquals(PullRequestSummary.EMPTY, pullRequests.get(0).summary());
       assertEquals(List.of(), problems);
       assertEquals(3, server.requests.size());
@@ -285,6 +288,8 @@ class GitHubServerTest {
       assertEquals(List.of("Jane Doe", "jane"), details.commits().stream().map(Commit::author).toList());
       assertEquals(List.of("Only 2 of 120 entries are shown (commits)."), details.problems());
       assertEquals("abcdef", details.headCommit());
+      assertEquals("fedcba", details.targetCommit());
+      assertEquals(Map.of(), details.unloadedBuilds());
       assertEquals(ReviewStatus.CHANGES_REQUESTED, details.myReview());
       assertEquals(List.of("Required reviews or checks are missing.", "Changes requested by ben."),
           details.mergeWarnings());
@@ -576,7 +581,8 @@ class GitHubServerTest {
   static String pullRequest( String repository, int number, boolean createdByMe, String author ) {
     return "{\"id\":\"" + repository + number + "\",\"createdAt\":\"2026-12-19T10:15:00Z\",\"number\":" + number + ",\"title\":\"Title " + number + "\",\"url\":\"https://github.com/anaptecs/"
         + repository + "/pull/" + number + "\",\"isDraft\":false,\"isCrossRepository\":false,\"updatedAt\":\"2026-12-20T10:15:00Z\","
-        + "\"headRefName\":\"feature/x\",\"baseRefName\":\"main\",\"viewerDidAuthor\":" + createdByMe + "," + author
+        + "\"headRefName\":\"feature/x\",\"baseRefName\":\"main\",\"headRefOid\":\"head\",\"baseRef\":"
+        + (createdByMe ? "null" : "{\"target\":{\"oid\":\"base\"}}") + ",\"viewerDidAuthor\":" + createdByMe + "," + author
         + "}";
   }
 }

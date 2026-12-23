@@ -11,6 +11,7 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
@@ -44,6 +45,9 @@ class BitbucketServerTest {
   private static final MergeMethod FAST_FORWARD =
       new MergeMethod("ff-only", "Fast-forward only", MessageType.NONE, "");
 
+  private static final Check EARLIER_BUILD = new Check("Build #0", CheckState.FAILED, "https://ci.example.org/0", "0",
+      Instant.ofEpochMilli(1765000000000L), true);
+
   private final List<String> problems = new ArrayList<>();
 
   @Test
@@ -54,7 +58,7 @@ class BitbucketServerTest {
       assertEquals(List.of("team/jobs#1", "team/jobs#2", "team/hub#1"), pullRequests.stream()
           .map(pullRequest -> pullRequest.repository().fullName() + "#" + pullRequest.number()).toList());
       PullRequest first = pullRequests.get(0);
-      assertEquals(new PullRequest(first.repository(), 1, "Title 1", "Jane Doe", "feature/x", "develop",
+      assertEquals(new PullRequest(first.repository(), 1, "Title 1", "Jane Doe", "feature/x", "develop", "commit1", "target",
           Instant.ofEpochMilli(1766000000000L), false, false, "https://git.example.org/pr/10/1", true, false,
           Instant.ofEpochMilli(1765000000000L), server.uri() + "/users/jane/avatar.png?s=64", new PullRequestSummary(
               List.of(), List.of("Anna"), List.of("Ben"), new Builds(9, CheckState.RUNNING), 2)), first);
@@ -150,9 +154,12 @@ class BitbucketServerTest {
           new BitbucketServer(new JsonClient(), server.uri()).loadMergeability(pullRequest(server), LOGIN));
       assertEquals(List.of(new Check("Build #1", CheckState.SUCCESSFUL, "https://ci.example.org/1", "1",
           Instant.ofEpochMilli(1766000000000L), false),
-          new Check("sonar", CheckState.RUNNING, "https://ci.example.org/2", "sonar", null, false),
-          new Check("Build #0", CheckState.FAILED, "https://ci.example.org/0", "0", Instant.ofEpochMilli(1765000000000L), true)),
-          details.checks());
+          new Check("sonar", CheckState.RUNNING, "https://ci.example.org/2", "sonar", null, false)), details.checks());
+      // Only loaded on demand
+      assertEquals(Map.of("older", new Builds(1, CheckState.FAILED)), details.unloadedBuilds());
+      assertTrue(server.requests.stream().noneMatch(request -> request.resource().contains("/commits/older")));
+      assertEquals(List.of(EARLIER_BUILD), new BitbucketServer(new JsonClient(), server.uri())
+          .loadBuilds(details.unloadedBuilds().keySet(), LOGIN));
       // Oldest first, reply is only part of the thread
       assertEquals(List.of(new CommentThread("1", null, false, List.of(comment(1, "Ben", "General"))),
           new CommentThread("2", new Anchor("src/A.java", Side.NEW, 12, Side.NEW, 12, false), true,
@@ -166,9 +173,26 @@ class BitbucketServerTest {
       assertEquals(List.of("[\"older\",\"oldest\"]"), server.requests("POST").stream().map(Request::body).toList());
       assertEquals(List.of(), details.problems());
       assertEquals("abcdef", details.headCommit());
+      assertEquals("fedcba", details.targetCommit());
       assertEquals(ReviewStatus.CHANGES_REQUESTED, details.myReview());
       // Default comes first, disabled strategies are missing
       assertEquals(new MergeOptions(List.of(SQUASH, FAST_FORWARD), BranchDeletion.OPTIONAL), details.mergeOptions());
+    }
+  }
+
+  @Test
+  void lastCommitWithoutBuilds( ) throws Exception {
+    try (FakeServer server = new FakeServer(request -> request.resource().contains("/commits/abcdef?") ? page(null, "")
+        : request.resource().endsWith("/commits/stats")
+            ? Response.ok("{ \"oldest\": { \"successful\": 2 }, \"older\": { \"failed\": 1 } }")
+            : answerDetails(request))) {
+      PullRequestDetails details = loadDetails(server);
+      assertEquals(List.of(EARLIER_BUILD), details.checks());
+      assertEquals(Map.of("oldest", new Builds(2, CheckState.SUCCESSFUL)), details.unloadedBuilds());
+      assertEquals(List.of(), details.problems());
+      assertEquals("Server answered with HTTP 404.", assertThrows(IOException.class,
+          ( ) -> new BitbucketServer(new JsonClient(), server.uri()).loadBuilds(List.of("older", "oldest"), LOGIN))
+              .getMessage());
     }
   }
 
@@ -371,11 +395,11 @@ class BitbucketServerTest {
 
   private static PullRequest pullRequest( FakeServer server ) {
     return new PullRequest(new RemoteRepository(ServerType.BITBUCKET_DATA_CENTER, server.uri(), "team", "jobs"), 1,
-        "Title", "Jane Doe", "feature/x", "develop", Instant.EPOCH, false, false, "https://git.example.org/pr/1", false,
+        "Title", "Jane Doe", "feature/x", "develop", "", "", Instant.EPOCH, false, false, "https://git.example.org/pr/1", false,
         false, Instant.EPOCH, "", PullRequestSummary.EMPTY);
   }
 
-  private static Response answerDetails( Request request ) {
+  static Response answerDetails( Request request ) {
     String pullRequest = PULL_REQUEST;
     if ("DELETE".equals(request.method())) {
       return new Response(204, "");
@@ -402,7 +426,7 @@ class BitbucketServerTest {
       return Response.ok("""
           { "createdDate": 1766000000000, "description": "**Important** <b>change</b>\\n[link](javascript:alert)",
             "state": "OPEN", "version": 3, "fromRef": { "id": "refs/heads/feature/x", "latestCommit": "abcdef",
-              "repository": { "slug": "jobs-fork", "project": { "key": "~jane" } } }, "reviewers": [
+              "repository": { "slug": "jobs-fork", "project": { "key": "~jane" } } }, "toRef": { "latestCommit": "fedcba" }, "reviewers": [
               { "user": { "name": "anna", "displayName": "Anna" }, "status": "APPROVED" },
               { "user": { "name": "User", "displayName": "Ben" }, "status": "NEEDS_WORK" },
               { "user": { "name": "carl", "displayName": "Carl" }, "status": "UNAPPROVED" } ],
@@ -511,7 +535,7 @@ class BitbucketServerTest {
         + "\"properties\":{\"commentCount\":2},\"reviewers\":["
         + "{\"user\":{\"displayName\":\"Anna\"},\"status\":\"APPROVED\"},{\"user\":{\"displayName\":\"Ben\"},\"status\":\"NEEDS_WORK\"}],"
         + "\"author\":{\"user\":{\"name\":\"jane\",\"displayName\":\"Jane Doe\",\"avatarUrl\":\"/users/jane/avatar.png?s=64\"}},"
-        + "\"fromRef\":{\"latestCommit\":\"commit" + id + "\",\"displayId\":\"feature/x\",\"repository\":{\"id\":" + sourceRepositoryID + "}},\"toRef\":{\"displayId\":\"develop\",\"repository\":{\"id\":"
+        + "\"fromRef\":{\"latestCommit\":\"commit" + id + "\",\"displayId\":\"feature/x\",\"repository\":{\"id\":" + sourceRepositoryID + "}},\"toRef\":{\"latestCommit\":\"target\",\"displayId\":\"develop\",\"repository\":{\"id\":"
         + repositoryID + "}},\"links\":{\"self\":[{\"href\":\"https://git.example.org/pr/" + repositoryID + "/" + id
         + "\"}]}}";
   }

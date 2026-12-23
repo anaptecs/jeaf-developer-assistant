@@ -10,6 +10,7 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.ui.PlatformUI;
 import org.osgi.framework.FrameworkUtil;
 
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestPage.EarlierBuilds;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 
@@ -21,6 +22,8 @@ final class PullRequestOverview extends Composite {
    * Setting with the width of the column with the status, missing until it is changed by the user.
    */
   static final String STATUS_WIDTH = "statusWidth";
+
+  private static final Gson GSON = new Gson();
 
   private final PullRequestSession session;
 
@@ -56,7 +59,8 @@ final class PullRequestOverview extends Composite {
     if (details == shownDetails) {
       return;
     }
-    boolean samePage = isSamePage(details.value());
+    boolean samePage = shownDetails != null && shownDetails.value() != null && details.value() != null
+        && shownDetails.value().hasSameContent(details.value());
     shownDetails = details;
     if (samePage) {
       // Keeps the scroll position
@@ -76,22 +80,31 @@ final class PullRequestOverview extends Composite {
   }
 
   /**
-   * @return <code>true</code> if only the merge state is different.
-   */
-  private boolean isSamePage( PullRequestDetails details ) {
-    PullRequestDetails shown = shownDetails == null ? null : shownDetails.value();
-    return shown != null && details != null && shown.withMergeability(details.mergeability()).equals(details);
-  }
-
-  /**
    * Also called after the page was loaded, because the merge state may be known earlier.
    */
   private void updateMergeStatus( ) {
     if (shownDetails != null && shownDetails.value() != null && page.getBrowser() != null) {
-      page.getBrowser().execute("if (typeof TOKEN !== 'undefined' && TOKEN === '" + token
-          + "') document.getElementById('merge').innerHTML = "
-          + new Gson().toJson(PullRequestPage.createMergeStatus(shownDetails.value().mergeability())) + ";");
+      execute("document.getElementById('merge').innerHTML = "
+          + GSON.toJson(PullRequestPage.createMergeStatus(shownDetails.value().mergeability())));
     }
+  }
+
+  /**
+   * Executes a script if the current page is already loaded.
+   */
+  private void execute( String script ) {
+    page.getBrowser().execute("if (typeof TOKEN !== 'undefined' && TOKEN === '" + token + "') " + script + ";");
+  }
+
+  private void loadEarlierBuilds( ) {
+    PullRequestDetails details = shownDetails.value();
+    String requestingPage = token;
+    session.loadBuilds(details.unloadedBuilds().keySet(), loaded -> {
+      if (token.equals(requestingPage)) {
+        EarlierBuilds builds = PullRequestPage.createEarlierBuilds(details, loaded);
+        execute("showEarlierBuilds(" + GSON.toJson(builds.title()) + ", " + GSON.toJson(builds.content()) + ")");
+      }
+    });
   }
 
   /**
@@ -111,6 +124,7 @@ final class PullRequestOverview extends Composite {
       switch (JsonClient.text(message, "action")) {
         // 0 for the default
         case "resize" -> getSettings().put(STATUS_WIDTH, message.get("width").getAsInt());
+        case "builds" -> loadEarlierBuilds();
         // The browser is still busy with the address
         case "show" -> getDisplay().asyncExec(( ) -> threadOpener.accept(JsonClient.text(message, "thread")));
         default -> throw new IllegalArgumentException(message.toString());

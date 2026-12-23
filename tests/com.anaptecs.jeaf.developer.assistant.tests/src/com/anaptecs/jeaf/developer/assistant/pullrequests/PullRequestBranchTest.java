@@ -216,6 +216,20 @@ class PullRequestBranchTest {
     assertFalse(Files.exists(file(clone, "Added.txt")));
   }
 
+  @Test
+  void fetched( ) throws Exception {
+    PullRequestBranch branch = new PullRequestBranch(pullRequest(false), local);
+    String source = head(server).name();
+    String target = clone.getRepository().resolve("origin/main").name();
+    assertFalse(branch.isFetched(source, target));
+    branch.fetch(NO_LOGINS);
+    assertTrue(branch.isFetched(source, target));
+    assertFalse(branch.isFetched(target, target));
+    assertFalse(branch.isFetched(source, source));
+    // Unknown
+    assertFalse(branch.isFetched(source, ""));
+  }
+
   private Optional<String> checkOut( boolean fromFork ) throws Exception {
     PullRequestBranch branch = new PullRequestBranch(pullRequest(fromFork), local);
     branch.fetch(NO_LOGINS);
@@ -229,9 +243,13 @@ class PullRequestBranchTest {
   }
 
   static PullRequest pullRequest( boolean fromFork ) {
+    return pullRequest(fromFork, "", "");
+  }
+
+  static PullRequest pullRequest( boolean fromFork, String sourceCommit, String targetCommit ) {
     return new PullRequest(
         new RemoteRepository(ServerType.GITHUB, URI.create("https://github.com"), "anaptecs", "a"), 7, "Title", "jane",
-        BRANCH, "main", Instant.EPOCH, false, fromFork, "https://github.com/anaptecs/a/pull/7", false, false,
+        BRANCH, "main", sourceCommit, targetCommit, Instant.EPOCH, false, fromFork, "https://github.com/anaptecs/a/pull/7", false, false,
         Instant.EPOCH, "", PullRequestSummary.EMPTY);
   }
 
