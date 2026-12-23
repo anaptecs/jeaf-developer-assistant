@@ -11,6 +11,7 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.SWTError;
 import org.eclipse.swt.browser.Browser;
 import org.eclipse.swt.browser.LocationListener;
+import org.eclipse.swt.browser.ProgressListener;
 import org.eclipse.swt.custom.StackLayout;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.FontData;
@@ -44,6 +45,11 @@ final class PageBrowser extends Composite {
    * Own pages that are not loaded yet.
    */
   private int loading;
+
+  /**
+   * <code>true</code> if the browser gets the focus as soon as its page is loaded, before that it doesn't accept it.
+   */
+  private boolean focusRequested;
 
   /**
    * @param scriptListener Receives addresses opened by scripts of the page, <code>null</code> if scripts are not
@@ -83,6 +89,12 @@ final class PageBrowser extends Composite {
       }
       else {
         WebLinks.open(event.location, getShell());
+      }
+    }));
+    newBrowser.addProgressListener(ProgressListener.completedAdapter(event -> {
+      // Another control may be used in the meantime
+      if (focusRequested && layout.topControl == newBrowser && getDisplay().getFocusControl() == null) {
+        focusRequested = !newBrowser.setFocus();
       }
     }));
     return newBrowser;
@@ -154,12 +166,11 @@ final class PageBrowser extends Composite {
   }
 
   private void setTopControl( Control control ) {
-    // Otherwise the tabs would get the focus and draw a frame around the title
     boolean focus = layout.topControl != null && layout.topControl != control && layout.topControl.isFocusControl();
     layout.topControl = control;
     layout();
     if (focus) {
-      control.setFocus();
+      setFocus();
     }
   }
 
@@ -169,6 +180,9 @@ final class PageBrowser extends Composite {
 
   @Override
   public boolean setFocus( ) {
-    return layout.topControl.setFocus();
+    boolean focused = layout.topControl.setFocus();
+    focusRequested = !focused && layout.topControl == browser;
+    // Otherwise the focus would be moved on to the tabs, which draw a frame around the title
+    return focused || focusRequested;
   }
 }
