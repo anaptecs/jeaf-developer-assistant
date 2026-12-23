@@ -154,8 +154,13 @@ final class PageBrowser extends Composite {
   }
 
   private void setTopControl( Control control ) {
+    // Otherwise the tabs would get the focus and draw a frame around the title
+    boolean focus = layout.topControl != null && layout.topControl != control && layout.topControl.isFocusControl();
     layout.topControl = control;
     layout();
+    if (focus) {
+      control.setFocus();
+    }
   }
 
   private static String css( Color color ) {

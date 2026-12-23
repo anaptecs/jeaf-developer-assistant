@@ -3,6 +3,7 @@ package com.anaptecs.jeaf.developer.assistant.pullrequests;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -10,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.InputStream;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Callable;
@@ -220,7 +222,10 @@ class PullRequestJobsTest {
     Shell shell = new Shell();
     shell.setLayout(new FillLayout());
     try {
-      PullRequestHeader header = new PullRequestHeader(shell, new PullRequestSession(pullRequest, null, null));
+      // The clipboard of the system must not be changed by a test
+      List<String> clipboard = new ArrayList<>();
+      PullRequestHeader header =
+          new PullRequestHeader(shell, new PullRequestSession(pullRequest, null, null), clipboard::add);
       shell.setSize(700, 300);
       // The header requests its layout, which is done by the event loop
       while (shell.getDisplay().readAndDispatch()) {
@@ -233,6 +238,11 @@ class PullRequestJobsTest {
       assertTrue(source.getSize().x > 0);
       assertTrue(source.getSize().x <= source.getParent().getClientArea().width);
       assertTrue(target.getLocation().y + target.getSize().y <= target.getParent().getSize().y);
+
+      ToolItem copy = find(source.getParent(), ToolBar.class, toolBar -> true).getItem(0);
+      copy.notifyListeners(SWT.Selection, new Event());
+      target.getMenu().getItem(0).notifyListeners(SWT.Selection, new Event());
+      assertEquals(List.of(sourceBranch, "main"), clipboard);
     }
     finally {
       shell.dispose();
@@ -259,6 +269,10 @@ class PullRequestJobsTest {
 
       answer.countDown();
       assertSame(tabs, tabs(editor));
+      // The tabs would draw a frame around the title
+      ui(( ) -> {
+        assertNotSame(tabs, tabs.getDisplay().getFocusControl());
+      });
       Browser overview = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
       waitFor(overview, "document.querySelector('.status')", "Details are not shown");
       ui(( ) -> assertEquals("> Hello.java (2)", find(tabs, Tree.class, tree -> true).getSelection()[0].getText()));

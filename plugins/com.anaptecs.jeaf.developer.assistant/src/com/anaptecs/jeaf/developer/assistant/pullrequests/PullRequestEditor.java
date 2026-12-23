@@ -13,6 +13,7 @@ import org.eclipse.jface.resource.ResourceLocator;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.CTabItem;
+import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.ui.IEditorInput;
@@ -74,6 +75,7 @@ public final class PullRequestEditor extends EditorPart {
     changes = new PullRequestChanges(tabs, session);
     addTab("Changes", CompareUI.PLUGIN_ID, "icons/full/eview16/compare_view.png", changes);
     tabs.setSelection(0);
+    tabs.addSelectionListener(SelectionListener.widgetSelectedAdapter(event -> setFocus()));
   }
 
   /**

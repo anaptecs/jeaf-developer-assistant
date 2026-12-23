@@ -2,6 +2,7 @@ package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import org.eclipse.jface.action.Action;
@@ -19,13 +20,21 @@ import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.jface.resource.ResourceLocator;
 import org.eclipse.jface.window.Window;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.dnd.Clipboard;
+import org.eclipse.swt.dnd.TextTransfer;
+import org.eclipse.swt.dnd.Transfer;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.RowLayout;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Link;
+import org.eclipse.swt.widgets.Menu;
+import org.eclipse.swt.widgets.MenuItem;
 import org.eclipse.swt.widgets.ToolBar;
+import org.eclipse.swt.widgets.ToolItem;
+import org.eclipse.ui.ISharedImages;
+import org.eclipse.ui.PlatformUI;
 
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.MergeState;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
@@ -35,6 +44,8 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Rev
  */
 final class PullRequestHeader extends Composite {
   private final PullRequestSession session;
+
+  private final Consumer<String> clipboard;
 
   private final IAction submitReview = createAction("Submit Review", "submit_review", this::submitReview);
 
@@ -55,8 +66,16 @@ final class PullRequestHeader extends Composite {
   private String unsentComment = "";
 
   PullRequestHeader( Composite parent, PullRequestSession session ) {
+    this(parent, session, PullRequestHeader::copyToClipboard);
+  }
+
+  /**
+   * @param clipboard Receives copied texts.
+   */
+  PullRequestHeader( Composite parent, PullRequestSession session, Consumer<String> clipboard ) {
     super(parent, SWT.NONE);
     this.session = session;
+    this.clipboard = clipboard;
     refresh = createAction("Refresh", "refresh", session::refresh);
     refresh.setToolTipText("Load the details again");
     Label title = new Label(this, SWT.WRAP);
@@ -94,13 +113,19 @@ final class PullRequestHeader extends Composite {
     if (pullRequest.draft()) {
       new Badge(row, "Draft", true);
     }
-    new Label(row, SWT.NONE).setText(escape(pullRequest.repository().fullName() + ":"));
-    Badge source = new Badge(row, pullRequest.sourceBranch(), false);
+    Label repository = new Label(row, SWT.NONE);
+    repository.setText(escape(pullRequest.repository().fullName() + ":"));
+    Badge source = createBranch(row, pullRequest.sourceBranch());
+    ToolItem copy = new ToolItem(new ToolBar(row, SWT.FLAT), SWT.PUSH);
+    copy.setImage(PlatformUI.getWorkbench().getSharedImages().getImage(ISharedImages.IMG_TOOL_COPY));
+    copy.setToolTipText("Copy the name of the source branch");
+    copy.addSelectionListener(SelectionListener.widgetSelectedAdapter(event -> clipboard.accept(pullRequest.sourceBranch())));
     new Label(row, SWT.NONE).setText("\u2192");
-    Badge target = new Badge(row, pullRequest.targetBranch(), false);
+    Badge target = createBranch(row, pullRequest.targetBranch());
     EclipseFonts.follow(row, JFaceResources.DIALOG_FONT, font -> {
       Stream.of(row.getChildren()).filter(control -> control != source && control != target)
           .forEach(control -> control.setFont(font));
+      repository.setFont(JFaceResources.getFontRegistry().getBold(JFaceResources.DIALOG_FONT));
       RowLayout layout = new RowLayout();
       layout.center = true;
       layout.marginLeft = layout.marginTop = layout.marginRight = layout.marginBottom = 0;
@@ -113,6 +138,22 @@ final class PullRequestHeader extends Composite {
       target.setFont(font);
       row.requestLayout();
     });
+  }
+
+  private Badge createBranch( Composite parent, String branch ) {
+    Badge badge = new Badge(parent, branch, false);
+    Menu menu = new Menu(badge);
+    MenuItem copy = new MenuItem(menu, SWT.PUSH);
+    copy.setText("Copy Branch Name");
+    copy.addSelectionListener(SelectionListener.widgetSelectedAdapter(event -> clipboard.accept(branch)));
+    badge.setMenu(menu);
+    return badge;
+  }
+
+  private static void copyToClipboard( String text ) {
+    Clipboard clipboard = new Clipboard(PlatformUI.getWorkbench().getDisplay());
+    clipboard.setContents(new Object[] { text }, new Transfer[] { TextTransfer.getInstance() });
+    clipboard.dispose();
   }
 
   private void createDates( ) {
