@@ -88,13 +88,14 @@ final class ReviewDialog extends TitleAreaDialog {
     commentText.setText(comment.replace("\n", commentText.getLineDelimiter()));
     commentText.addModifyListener(event -> validate());
     GridDataFactory.fillDefaults().grab(true, true)
-        .hint(convertWidthInCharsToPixels(COMMENT_CHARACTERS), COMMENT_LINES * commentText.getLineHeight())
+        .hint(convertWidthInCharsToPixels(COMMENT_CHARACTERS), convertHeightInCharsToPixels(COMMENT_LINES))
         .applyTo(commentText);
 
     addChoice(content, ReviewAction.COMMENT, "Comment", "Send feedback without approving or requesting changes", null);
     addChoice(content, ReviewAction.APPROVE, "Approve", "Send feedback and approve the merge", obstacle);
     addChoice(content, ReviewAction.REQUEST_CHANGES, "Request changes",
         "Send feedback that must be addressed before the merge", obstacle);
+    applyDialogFont(content);
     return area;
   }
 

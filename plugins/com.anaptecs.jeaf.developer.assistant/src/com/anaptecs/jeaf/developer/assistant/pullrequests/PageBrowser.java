@@ -53,6 +53,7 @@ final class PageBrowser extends Composite {
     super(parent, SWT.NONE);
     setLayout(layout);
     message = new Text(this, SWT.MULTI | SWT.READ_ONLY | SWT.WRAP);
+    EclipseFonts.follow(message, JFaceResources.DIALOG_FONT, message::setFont);
     browser = createBrowser(scriptListener);
     IPropertyChangeListener fontListener = event -> updateFonts();
     JFaceResources.getFontRegistry().addListener(fontListener);

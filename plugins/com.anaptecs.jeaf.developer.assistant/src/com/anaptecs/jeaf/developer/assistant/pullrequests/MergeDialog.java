@@ -95,9 +95,10 @@ final class MergeDialog extends TitleAreaDialog {
       setMessage(String.join(" ", warnings), IMessageProvider.WARNING);
     }
 
+    int margin = convertHeightInCharsToPixels(1) / 2;
     Composite content = new Composite(area, SWT.NONE);
     GridDataFactory.fillDefaults().grab(true, true).applyTo(content);
-    GridLayoutFactory.swtDefaults().numColumns(2).margins(10, 10).applyTo(content);
+    GridLayoutFactory.swtDefaults().numColumns(2).margins(margin, margin).applyTo(content);
     addBranch(content, "Source branch:", pullRequest.sourceBranch());
     addBranch(content, "Target branch:", pullRequest.targetBranch());
 
@@ -108,13 +109,13 @@ final class MergeDialog extends TitleAreaDialog {
     methods.setInput(options.methods());
 
     messageLabel = new Label(content, SWT.NONE);
-    GridDataFactory.fillDefaults().span(2, 1).indent(0, 6).applyTo(messageLabel);
+    GridDataFactory.fillDefaults().span(2, 1).indent(0, margin).applyTo(messageLabel);
     message = new Text(content, SWT.MULTI | SWT.BORDER | SWT.V_SCROLL | SWT.WRAP);
     GridDataFactory.fillDefaults().span(2, 1).grab(true, true)
-        .hint(convertWidthInCharsToPixels(MESSAGE_CHARACTERS), MESSAGE_LINES * message.getLineHeight()).applyTo(message);
+        .hint(convertWidthInCharsToPixels(MESSAGE_CHARACTERS), convertHeightInCharsToPixels(MESSAGE_LINES)).applyTo(message);
 
     deleteBranch = new Button(content, SWT.CHECK);
-    GridDataFactory.fillDefaults().span(2, 1).indent(0, 6).applyTo(deleteBranch);
+    GridDataFactory.fillDefaults().span(2, 1).indent(0, margin).applyTo(deleteBranch);
     BranchDeletion deletion = options.branchDeletion();
     deleteBranch.setText("Delete source branch on the server" + switch (deletion) {
       case AUTOMATIC -> " (done automatically)";
@@ -127,6 +128,7 @@ final class MergeDialog extends TitleAreaDialog {
     methods.addSelectionChangedListener(
         event -> select((MergeMethod) event.getStructuredSelection().getFirstElement()));
     methods.setSelection(new StructuredSelection(options.methods().get(0)));
+    applyDialogFont(content);
     return area;
   }
 
