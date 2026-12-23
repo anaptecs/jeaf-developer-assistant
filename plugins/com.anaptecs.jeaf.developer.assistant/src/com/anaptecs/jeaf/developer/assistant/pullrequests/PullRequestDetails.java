@@ -4,29 +4,51 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
+
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Builds;
 
 /**
  * Details of a pull request that are only loaded when it is opened.
  *
  * @param description Description as HTML.
  * @param headCommit Last commit of the source branch.
+ * @param targetCommit Last commit of the target branch, empty if it is unknown.
  * @param myReview Review of the user or <code>null</code> if the user has neither approved nor requested changes.
  * @param mergeOptions <code>null</code> if the options could not be loaded.
+ * @param unloadedBuilds Earlier commits whose builds are only loaded on demand, newest first.
  * @param commits Commits, newest first.
  * @param people Author, reviewers and authors of comments, without teams and deleted accounts.
  * @param reviewStarted <code>true</code> if the user has collected comments that are not visible to others yet.
  * @param problems Messages about details that are missing or incomplete.
  */
-record PullRequestDetails(String description, String headCommit, List<Reviewer> reviewers,
+record PullRequestDetails(String description, String headCommit, String targetCommit, List<Reviewer> reviewers,
     ReviewStatus myReview, Mergeability mergeability, MergeOptions mergeOptions, List<Check> checks,
-    List<CommentThread> threads, List<Commit> commits, List<Person> people, boolean reviewStarted, List<String> problems) {
+    Map<String, Builds> unloadedBuilds, List<CommentThread> threads, List<Commit> commits, List<Person> people,
+    boolean reviewStarted, List<String> problems) {
 
   /**
    * @return <code>true</code> if the pull request is neither merged nor closed.
    */
   boolean open( ) {
     return mergeability.state() != MergeState.MERGED && mergeability.state() != MergeState.CLOSED;
+  }
+
+  PullRequestDetails withMergeability( Mergeability newMergeability ) {
+    return withMergeState(newMergeability, targetCommit);
+  }
+
+  /**
+   * @return <code>true</code> if at most the merge state is different.
+   */
+  boolean hasSameContent( PullRequestDetails other ) {
+    return withMergeState(other.mergeability, other.targetCommit).equals(other);
+  }
+
+  private PullRequestDetails withMergeState( Mergeability newMergeability, String newTargetCommit ) {
+    return new PullRequestDetails(description, headCommit, newTargetCommit, reviewers, myReview, newMergeability,
+        mergeOptions, checks, unloadedBuilds, threads, commits, people, reviewStarted, problems);
   }
 
   /**
@@ -68,7 +90,11 @@ record PullRequestDetails(String description, String headCommit, List<Reviewer> 
 
   enum MergeState {
     MERGEABLE("Can be merged"), BLOCKED("Can't be merged yet"), CONFLICTS("Has conflicts with the target branch"),
-    UNKNOWN("Unknown"), MERGED("Merged"), CLOSED("Closed");
+    UNKNOWN("Unknown"), MERGED("Merged"), CLOSED("Closed"),
+    /**
+     * Loaded separately, see {@link PullRequestServer#loadMergeability}.
+     */
+    CHECKING("Checking...");
 
     final String label;
 

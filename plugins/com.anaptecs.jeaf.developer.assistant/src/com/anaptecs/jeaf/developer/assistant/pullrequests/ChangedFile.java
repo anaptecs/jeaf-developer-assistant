@@ -20,6 +20,15 @@ import org.eclipse.jgit.lib.Repository;
  */
 record ChangedFile(LocalRepository local, DiffEntry entry) {
   /**
+   * @return <code>true</code> if paths and contents are the same.
+   */
+  boolean isSameChange( ChangedFile other ) {
+    return entry.getChangeType() == other.entry.getChangeType() && path().equals(other.path())
+        && previousPath().equals(other.previousPath()) && entry.getOldId().equals(other.entry.getOldId())
+        && entry.getNewId().equals(other.entry.getNewId());
+  }
+
+  /**
    * @return Current path, for deleted files the last one.
    */
   String path( ) {

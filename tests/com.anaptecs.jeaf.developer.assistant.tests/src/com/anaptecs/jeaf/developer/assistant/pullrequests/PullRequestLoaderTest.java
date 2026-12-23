@@ -74,7 +74,7 @@ class PullRequestLoaderTest {
   void picture( ) throws Exception {
     try (FakeServer other = new FakeServer(request -> Response.ok("picture"));
         FakeServer bitbucket = new FakeServer(request -> Response.redirect(other.uri() + "/jane.png"))) {
-      PullRequest pullRequest = new PullRequest(repository(bitbucket), 1, "Title", "Jane", "feature/x", "main",
+      PullRequest pullRequest = new PullRequest(repository(bitbucket), 1, "Title", "Jane", "feature/x", "main", "", "",
           Instant.EPOCH, false, false, "https://git.example.org/pr/1", false, false, Instant.EPOCH,
           bitbucket.uri() + "/avatar.png", PullRequestSummary.EMPTY);
       assertEquals("picture", new String(new PullRequestLoader(LOGIN, GitHubServer.API).loadPicture(pullRequest)));

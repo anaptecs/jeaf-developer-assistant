@@ -77,10 +77,9 @@ final class PullRequestChanges extends Composite {
 
   private final PullRequestSession session;
 
-  /**
-   * <code>null</code> if there are no files.
-   */
-  private TreeViewer tree;
+  private final SashForm sash;
+
+  private final TreeViewer tree;
 
   private final PageBrowser page;
 
@@ -93,6 +92,16 @@ final class PullRequestChanges extends Composite {
    * Files in the order of the tree.
    */
   private List<ChangedFile> files = List.of();
+
+  /**
+   * Shown files or error, still loading at the beginning and while outdated files are replaced.
+   */
+  private Loaded<List<ChangedFile>> shownFiles;
+
+  /**
+   * ID of the conversation that is shown after the files are loaded or <code>null</code>.
+   */
+  private String requestedThread;
 
   private Link nameLink;
 
@@ -142,20 +151,12 @@ final class PullRequestChanges extends Composite {
    */
   private final Map<ChangedFile, JsonArray> editors = new HashMap<>();
 
-  PullRequestChanges( Composite parent, PullRequestSession session, Loaded<List<ChangedFile>> loadedFiles ) {
+  PullRequestChanges( Composite parent, PullRequestSession session ) {
     super(parent, SWT.NONE);
     this.session = session;
     GridLayoutFactory.fillDefaults().applyTo(this);
     addDisposeListener(event -> icons.dispose());
-    if (loadedFiles.error() != null || loadedFiles.value().isEmpty()) {
-      page = new PageBrowser(this, null);
-      page.showMessage(loadedFiles.error() != null ? "Unable to load the changes: " + loadedFiles.error()
-          : "The pull request contains no changes.");
-      GridDataFactory.fillDefaults().grab(true, true).applyTo(page);
-      return;
-    }
-
-    SashForm sash = new SashForm(this, SWT.VERTICAL);
+    sash = new SashForm(this, SWT.VERTICAL);
     GridDataFactory.fillDefaults().grab(true, true).applyTo(sash);
     EclipseFonts.follow(sash, JFaceResources.DIALOG_FONT, font -> {
       // Both parts are framed and separated like in the view Git Staging
@@ -176,25 +177,61 @@ final class PullRequestChanges extends Composite {
     if (page.getBrowser() != null) {
       page.getBrowser().addProgressListener(ProgressListener.completedAdapter(event -> initialize()));
     }
-    updateThreads();
-    List<Folder> folders = createFolders(loadedFiles.value());
-    files = folders.stream().flatMap(folder -> folder.files().stream()).toList();
-    tree.setInput(folders);
-    tree.expandAll();
     tree.addSelectionChangedListener(event -> {
       if (event.getStructuredSelection().getFirstElement() instanceof ChangedFile selected) {
         select(selected);
       }
     });
+    session.addListener(this::updateContent);
+    updateContent();
+  }
+
+  private void updateContent( ) {
+    if (shownFiles != session.files()) {
+      shownFiles = session.files();
+      showFiles(shownFiles);
+    }
+    updateThreads();
+    if (requestedThread != null && !shownFiles.isLoading()) {
+      String thread = requestedThread;
+      requestedThread = null;
+      showThread(thread);
+    }
+  }
+
+  private void showFiles( Loaded<List<ChangedFile>> loadedFiles ) {
+    if (loadedFiles.value() == null || loadedFiles.value().isEmpty()) {
+      files = List.of();
+      file = null;
+      diff = null;
+      pageLoaded = false;
+      loading = false;
+      tree.setInput(files);
+      nameLink.setText("");
+      description.setText("");
+      page.showMessage(loadedFiles.isLoading() ? "Loading changes..."
+          : loadedFiles.error() != null ? "Unable to load the changes: " + loadedFiles.error()
+              : "The pull request contains no changes.");
+      sash.setMaximizedControl(loadedFiles.isLoading() ? null : page.getParent());
+      return;
+    }
+    sash.setMaximizedControl(null);
+    List<Folder> folders = createFolders(loadedFiles.value());
+    files = folders.stream().flatMap(folder -> folder.files().stream()).toList();
+    tree.setInput(folders);
+    tree.expandAll();
     tree.setSelection(new StructuredSelection(files.get(0)));
     scrollToStartWhenShown(tree.getTree());
-    session.addListener(this::updateThreads);
   }
 
   /**
    * The tree has no height until the tab is shown for the first time, so the selection is scrolled to its top.
    */
   private static void scrollToStartWhenShown( Tree files ) {
+    if (files.getClientArea().height > 0) {
+      files.setTopItem(files.getItem(0));
+      return;
+    }
     files.addControlListener(new ControlAdapter() {
       @Override
       public void controlResized( ControlEvent event ) {
@@ -275,6 +312,10 @@ final class PullRequestChanges extends Composite {
    * Shows a conversation, for outdated ones above the lines.
    */
   void showThread( String id ) {
+    if (shownFiles.isLoading()) {
+      requestedThread = id;
+      return;
+    }
     // The error is already shown if the files could not be loaded
     if (files.isEmpty()) {
       return;
@@ -625,6 +666,6 @@ final class PullRequestChanges extends Composite {
 
   @Override
   public boolean setFocus( ) {
-    return tree != null ? tree.getControl().setFocus() : page.setFocus();
+    return tree.getControl().setFocus();
   }
 }

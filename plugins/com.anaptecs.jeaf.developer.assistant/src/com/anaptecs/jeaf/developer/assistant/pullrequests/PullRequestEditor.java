@@ -1,6 +1,7 @@
 package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
 import org.eclipse.compare.CompareUI;
+import org.eclipse.core.runtime.ILog;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.IAction;
@@ -12,10 +13,13 @@ import org.eclipse.jface.resource.ResourceLocator;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.CTabItem;
+import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.ui.IEditorInput;
 import org.eclipse.ui.IEditorSite;
+import org.eclipse.ui.IWorkbenchPage;
+import org.eclipse.ui.PartInitException;
 import org.eclipse.ui.part.EditorPart;
 
 /**
@@ -33,6 +37,19 @@ public final class PullRequestEditor extends EditorPart {
   private final IAction nextDifference = createNavigation("Next Difference", 1);
 
   private final IAction previousDifference = createNavigation("Previous Difference", -1);
+
+  /**
+   * Opens the editor immediately, details and changes are shown as soon as they are loaded.
+   */
+  static void open( IWorkbenchPage page, PullRequestSession session, LocalRepository local, Logins logins ) {
+    try {
+      page.openEditor(new PullRequestEditorInput(session), ID);
+      session.load(local, logins);
+    }
+    catch (PartInitException e) {
+      ILog.of(PullRequestEditor.class).error("Unable to open the pull request", e);
+    }
+  }
 
   @Override
   public void init( IEditorSite site, IEditorInput input ) {
@@ -55,9 +72,10 @@ public final class PullRequestEditor extends EditorPart {
     });
     addTab("Overview", PullRequestsView.PLUGIN_ID, "icons/pull_request.png",
         new PullRequestOverview(tabs, session, this::showThread));
-    changes = new PullRequestChanges(tabs, session, ((PullRequestEditorInput) getEditorInput()).files());
+    changes = new PullRequestChanges(tabs, session);
     addTab("Changes", CompareUI.PLUGIN_ID, "icons/full/eview16/compare_view.png", changes);
     tabs.setSelection(0);
+    tabs.addSelectionListener(SelectionListener.widgetSelectedAdapter(event -> setFocus()));
   }
 
   /**

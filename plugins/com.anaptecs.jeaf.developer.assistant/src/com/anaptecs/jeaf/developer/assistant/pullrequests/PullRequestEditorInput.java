@@ -1,7 +1,5 @@
 package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
-import java.util.List;
-
 import org.eclipse.core.runtime.PlatformObject;
 import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.jface.resource.ResourceLocator;
@@ -14,19 +12,12 @@ import org.eclipse.ui.IPersistableElement;
 final class PullRequestEditorInput extends PlatformObject implements IEditorInput {
   private final PullRequestSession session;
 
-  private final Loaded<List<ChangedFile>> files;
-
-  PullRequestEditorInput( PullRequestSession session, Loaded<List<ChangedFile>> files ) {
+  PullRequestEditorInput( PullRequestSession session ) {
     this.session = session;
-    this.files = files;
   }
 
   PullRequestSession session( ) {
     return session;
-  }
-
-  Loaded<List<ChangedFile>> files( ) {
-    return files;
   }
 
   @Override

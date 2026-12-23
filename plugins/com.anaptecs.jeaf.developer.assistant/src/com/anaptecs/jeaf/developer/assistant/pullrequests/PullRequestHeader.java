@@ -2,6 +2,7 @@ package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import org.eclipse.jface.action.Action;
@@ -19,12 +20,19 @@ import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.jface.resource.ResourceLocator;
 import org.eclipse.jface.window.Window;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.dnd.Clipboard;
+import org.eclipse.swt.dnd.TextTransfer;
+import org.eclipse.swt.dnd.Transfer;
+import org.eclipse.swt.events.MouseListener;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.layout.GridData;
+import org.eclipse.swt.layout.RowLayout;
 import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Link;
 import org.eclipse.swt.widgets.ToolBar;
+import org.eclipse.ui.PlatformUI;
 
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.MergeState;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
@@ -34,6 +42,8 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Rev
  */
 final class PullRequestHeader extends Composite {
   private final PullRequestSession session;
+
+  private final Consumer<String> clipboard;
 
   private final IAction submitReview = createAction("Submit Review", "submit_review", this::submitReview);
 
@@ -54,12 +64,19 @@ final class PullRequestHeader extends Composite {
   private String unsentComment = "";
 
   PullRequestHeader( Composite parent, PullRequestSession session ) {
+    this(parent, session, PullRequestHeader::copyToClipboard);
+  }
+
+  /**
+   * @param clipboard Receives copied texts.
+   */
+  PullRequestHeader( Composite parent, PullRequestSession session, Consumer<String> clipboard ) {
     super(parent, SWT.NONE);
     this.session = session;
+    this.clipboard = clipboard;
     refresh = createAction("Refresh", "refresh", session::refresh);
     refresh.setToolTipText("Load the details again");
-    Label title = new Label(this, SWT.WRAP);
-    title.setText(escape(session.pullRequest().title() + " #" + session.pullRequest().number()));
+    Link title = createTitle();
     GridDataFactory.fillDefaults().align(SWT.FILL, SWT.CENTER).grab(true, false).applyTo(title);
     GridDataFactory.fillDefaults().align(SWT.END, SWT.BEGINNING).applyTo(createToolBar());
     createBranches();
@@ -73,24 +90,76 @@ final class PullRequestHeader extends Composite {
       GridLayoutFactory.fillDefaults().numColumns(2).margins(line, line).spacing(line, line / 2).applyTo(this);
       requestLayout();
     });
-    EclipseFonts.follow(this, JFaceResources.HEADER_FONT, font -> {
-      title.setFont(font);
-      title.requestLayout();
-    });
     session.addListener(this::updateHeader);
     updateHeader();
   }
 
+  private Link createTitle( ) {
+    PullRequest pullRequest = session.pullRequest();
+    Link title = new Link(this, SWT.NONE);
+    // An invisible space prevents that tags in the title become links
+    title.setText("<a>#" + pullRequest.number() + "</a> " + escape(pullRequest.title()).replace("<", "<\u200B"));
+    title.setToolTipText("Click the number to open the pull request in the browser");
+    title.addSelectionListener(
+        SelectionListener.widgetSelectedAdapter(event -> WebLinks.open(pullRequest.webURL(), getShell())));
+    EclipseFonts.follow(title, JFaceResources.HEADER_FONT, font -> {
+      title.setFont(JFaceResources.getFontRegistry().getBold(JFaceResources.HEADER_FONT));
+      title.requestLayout();
+    });
+    return title;
+  }
+
   private void createBranches( ) {
     PullRequest pullRequest = session.pullRequest();
-    Link branches = new Link(this, SWT.WRAP);
-    branches.setText("<a>#" + pullRequest.number() + "</a> " + (pullRequest.draft() ? "(Draft) " : "")
-        + escape(pullRequest.repository().fullName() + ": " + pullRequest.sourceBranch() + " \u2192 "
-            + pullRequest.targetBranch()));
-    branches.setToolTipText("Open the pull request in the browser");
-    branches.addSelectionListener(
-        SelectionListener.widgetSelectedAdapter(event -> WebLinks.open(pullRequest.webURL(), getShell())));
-    GridDataFactory.fillDefaults().grab(true, false).span(2, 1).applyTo(branches);
+    Composite row = new Composite(this, SWT.NONE);
+    GridDataFactory.fillDefaults().grab(true, false).span(2, 1).applyTo(row);
+    if (pullRequest.draft()) {
+      new Badge(row, "Draft", true);
+    }
+    Label repository = new Label(row, SWT.NONE);
+    repository.setText(escape(pullRequest.repository().fullName() + ":"));
+    copyOnClick(repository, pullRequest.repository().cloneURL());
+    Badge source = createBranch(row, pullRequest.sourceBranch());
+    new Label(row, SWT.NONE).setText("\u2192");
+    Badge target = createBranch(row, pullRequest.targetBranch());
+    EclipseFonts.follow(row, JFaceResources.DIALOG_FONT, font -> {
+      Stream.of(row.getChildren()).filter(control -> control != source && control != target)
+          .forEach(control -> control.setFont(font));
+      repository.setFont(JFaceResources.getFontRegistry().getBold(JFaceResources.DIALOG_FONT));
+      RowLayout layout = new RowLayout();
+      layout.center = true;
+      layout.marginLeft = layout.marginTop = layout.marginRight = layout.marginBottom = 0;
+      layout.spacing = new PixelConverter(font).convertWidthInCharsToPixels(1);
+      row.setLayout(layout);
+      row.requestLayout();
+    });
+    EclipseFonts.follow(row, JFaceResources.TEXT_FONT, font -> {
+      source.setFont(font);
+      target.setFont(font);
+      row.requestLayout();
+    });
+  }
+
+  private Badge createBranch( Composite parent, String branch ) {
+    Badge badge = new Badge(parent, branch, false);
+    copyOnClick(badge, branch);
+    return badge;
+  }
+
+  private void copyOnClick( Control control, String text ) {
+    control.setToolTipText("Click to copy " + escape(text));
+    control.setCursor(getDisplay().getSystemCursor(SWT.CURSOR_HAND));
+    control.addMouseListener(MouseListener.mouseUpAdapter(event -> {
+      if (event.button == 1) {
+        clipboard.accept(text);
+      }
+    }));
+  }
+
+  private static void copyToClipboard( String text ) {
+    Clipboard clipboard = new Clipboard(PlatformUI.getWorkbench().getDisplay());
+    clipboard.setContents(new Object[] { text }, new Transfer[] { TextTransfer.getInstance() });
+    clipboard.dispose();
   }
 
   private void createDates( ) {

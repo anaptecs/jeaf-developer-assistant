@@ -190,7 +190,7 @@ class PullRequestsViewTest {
       Builds builds ) {
     RemoteRepository repository =
         new RemoteRepository(ServerType.GITHUB, URI.create("https://github.com"), "anaptecs", "jeaf-generator");
-    return new PullRequest(repository, number, "Title " + number, "jane", "feature/x", "main",
+    return new PullRequest(repository, number, "Title " + number, "jane", "feature/x", "main", "", "",
         Instant.parse("2026-12-20T10:15:00Z"), draft, false, "https://github.com/anaptecs/jeaf-generator/pull/" + number,
         createdByMe, waitingForMyReview, Instant.parse("2026-12-19T10:15:00Z"), "",
         new PullRequestSummary(List.of(new Label("bug", "d73a4a")), List.of("Anna", "Carl"), List.of("Ben"),

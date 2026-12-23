@@ -68,6 +68,21 @@ final class PullRequestBranch {
   }
 
   /**
+   * @return <code>true</code> if the last commits of source and target branch were already fetched.
+   */
+  boolean isFetched( String sourceCommit, String targetCommit ) throws IOException {
+    try (Repository repository = local.open()) {
+      return isCommit(repository, trackingRef(localBranch), sourceCommit)
+          && isCommit(repository, trackingRef(pullRequest.targetBranch()), targetCommit);
+    }
+  }
+
+  private static boolean isCommit( Repository repository, String ref, String commit ) throws IOException {
+    Ref branch = repository.exactRef(ref);
+    return branch != null && branch.getObjectId().name().equals(commit);
+  }
+
+  /**
    * Fetches source and target branch.
    */
   void fetch( Logins logins ) throws IOException, GitAPIException {
@@ -158,9 +173,6 @@ final class PullRequestBranch {
   }
 
   /**
-   * @return Differences between the fetched branch and the commit where it was created from the target branch.
-   */
-  /**
    * @return Last fetched commit of the source branch.
    */
   String headCommit( ) throws IOException {
@@ -169,6 +181,9 @@ final class PullRequestBranch {
     }
   }
 
+  /**
+   * @return Differences between the fetched branch and the commit where it was created from the target branch.
+   */
   List<ChangedFile> changes( ) throws IOException {
     try (Repository repository = local.open(); RevWalk walk = new RevWalk(repository);
         DiffFormatter formatter = new DiffFormatter(DisabledOutputStream.INSTANCE)) {

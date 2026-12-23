@@ -33,6 +33,14 @@ class RemoteRepositoryTest {
   }
 
   @Test
+  void cloneURLs( ) throws Exception {
+    assertEquals("https://github.com/anaptecs/jeaf-generator.git",
+        parse("git@github.com:anaptecs/jeaf-generator.git").get().cloneURL());
+    assertEquals("https://git.example.org:8443/bitbucket/scm/team/jobs.git",
+        parse("https://user@git.example.org:8443/bitbucket/scm/team/jobs.git").get().cloneURL());
+  }
+
+  @Test
   void unsupported( ) throws Exception {
     assertEquals(Optional.empty(), parse("https://gitlab.com/group/project.git"));
     assertEquals(Optional.empty(), parse("ssh://git@git.example.org:7999/team/jobs.git"));

@@ -52,6 +52,13 @@ record RemoteRepository(ServerType serverType, URI server, String owner, String 
     return Optional.empty();
   }
 
+  /**
+   * @return Address to clone the repository, also with HTTPS if the local repository uses SSH.
+   */
+  String cloneURL( ) {
+    return server + (serverType == ServerType.GITHUB ? "/" : "/scm/") + fullName() + ".git";
+  }
+
   String fullName( ) {
     return owner + "/" + name;
   }
