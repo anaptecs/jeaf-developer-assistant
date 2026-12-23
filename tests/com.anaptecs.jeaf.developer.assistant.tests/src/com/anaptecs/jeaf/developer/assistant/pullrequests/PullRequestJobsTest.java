@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.InputStream;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Callable;
@@ -201,6 +202,40 @@ class PullRequestJobsTest {
         assertSame(files.getItem(0), files.getTopItem());
       });
       close(editor);
+    }
+  }
+
+  @Test
+  void branches( ) {
+    ui(( ) -> {
+      checkBranches("feature/x", true);
+      // Shortened to the width of the header
+      checkBranches("feature/" + "x".repeat(150), false);
+    });
+  }
+
+  private static void checkBranches( String sourceBranch, boolean sameLine ) {
+    PullRequest pullRequest = new PullRequest(PULL_REQUEST.repository(), 7, "Title", "jane", sourceBranch, "main",
+        Instant.EPOCH, true, false, "", false, false, Instant.EPOCH, "", null);
+    Shell shell = new Shell();
+    shell.setLayout(new FillLayout());
+    try {
+      PullRequestHeader header = new PullRequestHeader(shell, new PullRequestSession(pullRequest, null, null));
+      shell.setSize(700, 300);
+      // The header requests its layout, which is done by the event loop
+      while (shell.getDisplay().readAndDispatch()) {
+        assertFalse(shell.isDisposed());
+      }
+      assertTrue(find(header, Badge.class, badge -> badge.getText().equals("Draft")) != null);
+      Badge source = find(header, Badge.class, badge -> badge.getText().equals(sourceBranch));
+      Badge target = find(header, Badge.class, badge -> badge.getText().equals("main"));
+      assertEquals(sameLine, source.getLocation().y == target.getLocation().y);
+      assertTrue(source.getSize().x > 0);
+      assertTrue(source.getSize().x <= source.getParent().getClientArea().width);
+      assertTrue(target.getLocation().y + target.getSize().y <= target.getParent().getSize().y);
+    }
+    finally {
+      shell.dispose();
     }
   }
 
@@ -466,6 +501,7 @@ class PullRequestJobsTest {
       ui(( ) -> {
         assertEquals(dialogSize, fontSize(tabs));
         assertEquals(dialogSize, fontSize(find(tabs.getParent(), Link.class, link -> true)));
+        assertEquals(21, fontSize(find(tabs.getParent(), Badge.class, badge -> true)));
         assertEquals(dialogSize, fontSize(find(tabs.getParent(), ToolBar.class, toolBar -> true)));
         assertEquals(dialogSize, fontSize(find(tabs.getItem(1).getControl(), Link.class, link -> true)));
       });

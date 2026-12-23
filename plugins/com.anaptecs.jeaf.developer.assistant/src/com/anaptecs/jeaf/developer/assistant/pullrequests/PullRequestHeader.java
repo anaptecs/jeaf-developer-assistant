@@ -21,6 +21,7 @@ import org.eclipse.jface.window.Window;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.layout.GridData;
+import org.eclipse.swt.layout.RowLayout;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Link;
@@ -83,14 +84,35 @@ final class PullRequestHeader extends Composite {
 
   private void createBranches( ) {
     PullRequest pullRequest = session.pullRequest();
-    Link branches = new Link(this, SWT.WRAP);
-    branches.setText("<a>#" + pullRequest.number() + "</a> " + (pullRequest.draft() ? "(Draft) " : "")
-        + escape(pullRequest.repository().fullName() + ": " + pullRequest.sourceBranch() + " \u2192 "
-            + pullRequest.targetBranch()));
-    branches.setToolTipText("Open the pull request in the browser");
-    branches.addSelectionListener(
+    Composite row = new Composite(this, SWT.NONE);
+    GridDataFactory.fillDefaults().grab(true, false).span(2, 1).applyTo(row);
+    Link number = new Link(row, SWT.NONE);
+    number.setText("<a>#" + pullRequest.number() + "</a>");
+    number.setToolTipText("Open the pull request in the browser");
+    number.addSelectionListener(
         SelectionListener.widgetSelectedAdapter(event -> WebLinks.open(pullRequest.webURL(), getShell())));
-    GridDataFactory.fillDefaults().grab(true, false).span(2, 1).applyTo(branches);
+    if (pullRequest.draft()) {
+      new Badge(row, "Draft", true);
+    }
+    new Label(row, SWT.NONE).setText(escape(pullRequest.repository().fullName() + ":"));
+    Badge source = new Badge(row, pullRequest.sourceBranch(), false);
+    new Label(row, SWT.NONE).setText("\u2192");
+    Badge target = new Badge(row, pullRequest.targetBranch(), false);
+    EclipseFonts.follow(row, JFaceResources.DIALOG_FONT, font -> {
+      Stream.of(row.getChildren()).filter(control -> control != source && control != target)
+          .forEach(control -> control.setFont(font));
+      RowLayout layout = new RowLayout();
+      layout.center = true;
+      layout.marginLeft = layout.marginTop = layout.marginRight = layout.marginBottom = 0;
+      layout.spacing = new PixelConverter(font).convertWidthInCharsToPixels(1);
+      row.setLayout(layout);
+      row.requestLayout();
+    });
+    EclipseFonts.follow(row, JFaceResources.TEXT_FONT, font -> {
+      source.setFont(font);
+      target.setFont(font);
+      row.requestLayout();
+    });
   }
 
   private void createDates( ) {
