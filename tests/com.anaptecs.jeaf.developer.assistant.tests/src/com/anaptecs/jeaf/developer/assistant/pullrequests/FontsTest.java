@@ -23,6 +23,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.anaptecs.jeaf.developer.assistant.UI;
 import com.anaptecs.jeaf.developer.assistant.appnap.SettingsPage;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.FakeServer.Response;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.BranchDeletion;
@@ -41,7 +42,7 @@ class FontsTest {
 
   @BeforeEach
   void useLargeFont( ) {
-    ui(( ) -> {
+    UI.run(( ) -> {
       FontRegistry fonts = JFaceResources.getFontRegistry();
       dialogFont = fonts.getFontData(JFaceResources.DIALOG_FONT);
       fonts.put(JFaceResources.DIALOG_FONT, new FontData[] { new FontData(dialogFont[0].getName(), SIZE, SWT.NORMAL) });
@@ -50,7 +51,7 @@ class FontsTest {
 
   @AfterEach
   void restoreFont( ) {
-    ui(( ) -> JFaceResources.getFontRegistry().put(JFaceResources.DIALOG_FONT, dialogFont));
+    UI.run(( ) -> JFaceResources.getFontRegistry().put(JFaceResources.DIALOG_FONT, dialogFont));
   }
 
   @Test
@@ -58,20 +59,20 @@ class FontsTest {
     try (FakeServer server = new FakeServer(request -> Response.ok(GitHubServerTest.DETAILS))) {
       PullRequestDetails details = new GitHubServer(new JsonClient(), server.uri()).loadDetails(PULL_REQUEST,
           new ServerLogin("user", "token"));
-      ui(( ) -> check(new ReviewDialog(shell(), PULL_REQUEST, details, "Obstacle", "")));
+      UI.run(( ) -> check(new ReviewDialog(shell(), PULL_REQUEST, details, "Obstacle", "")));
     }
   }
 
   @Test
   void mergeDialog( ) {
     MergeMethod squash = new MergeMethod("SQUASH", "Squash and merge", MessageType.COMPLETE, "Title (#7)");
-    ui(( ) -> check(new MergeDialog(shell(), PULL_REQUEST, new MergeOptions(List.of(squash), BranchDeletion.OPTIONAL),
+    UI.run(( ) -> check(new MergeDialog(shell(), PULL_REQUEST, new MergeOptions(List.of(squash), BranchDeletion.OPTIONAL),
         List.of())));
   }
 
   @Test
   void settingsPage( ) {
-    ui(( ) -> {
+    UI.run(( ) -> {
       Shell shell = new Shell();
       SettingsPage page = new SettingsPage();
       try {
@@ -87,7 +88,7 @@ class FontsTest {
 
   @Test
   void message( ) {
-    ui(( ) -> {
+    UI.run(( ) -> {
       Shell shell = new Shell();
       try {
         PageBrowser page = new PageBrowser(shell, text -> {
@@ -135,9 +136,5 @@ class FontsTest {
 
   private static Shell shell( ) {
     return PlatformUI.getWorkbench().getActiveWorkbenchWindow().getShell();
-  }
-
-  private static void ui( Runnable task ) {
-    PlatformUI.getWorkbench().getDisplay().syncExec(task);
   }
 }

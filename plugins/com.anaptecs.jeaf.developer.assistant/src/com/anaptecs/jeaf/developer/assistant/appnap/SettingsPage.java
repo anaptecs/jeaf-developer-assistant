@@ -3,7 +3,6 @@ package com.anaptecs.jeaf.developer.assistant.appnap;
 import java.io.IOException;
 
 import org.eclipse.core.runtime.ILog;
-import org.eclipse.jface.dialogs.Dialog;
 import org.eclipse.jface.preference.BooleanFieldEditor;
 import org.eclipse.jface.preference.FieldEditorPreferencePage;
 import org.eclipse.swt.widgets.Composite;
@@ -39,7 +38,6 @@ public class SettingsPage extends FieldEditorPreferencePage implements IWorkbenc
     Control fields = super.createContents(parent);
     createNoteComposite(parent.getFont(), (Composite) fields, "App Nap:",
         "macOS slows down applications in the background. The Mac can still go to sleep.");
-    Dialog.applyDialogFont(fields);
     return fields;
   }
 

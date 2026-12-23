@@ -17,6 +17,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.anaptecs.jeaf.developer.assistant.UI;
+
 class SettingsPageTest {
   @BeforeEach
   @AfterEach
@@ -28,7 +30,7 @@ class SettingsPageTest {
   @Test
   void preventAppNap( ) {
     boolean mac = Platform.OS.isMac();
-    PlatformUI.getWorkbench().getDisplay().syncExec(( ) -> {
+    UI.run(( ) -> {
       assertEquals(mac, AppNap.isPrevented());
       change(true, false);
       assertFalse(AppNap.isPrevented());

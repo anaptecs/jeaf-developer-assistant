@@ -22,7 +22,6 @@ import org.eclipse.swt.graphics.FontData;
 import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
-import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Table;
 import org.eclipse.swt.widgets.TableItem;
@@ -33,6 +32,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.anaptecs.jeaf.developer.assistant.UI;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CheckState;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Builds;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Label;
@@ -236,26 +236,7 @@ class PullRequestsViewTest {
     assertTrue(description[0].startsWith(expected), description[0]);
   }
 
-  private interface UITask {
-    void run( ) throws Exception;
-  }
-
-  private static void ui( UITask task ) throws Exception {
-    Throwable[] error = new Throwable[1];
-    Display display = PlatformUI.getWorkbench().getDisplay();
-    display.syncExec(( ) -> {
-      try {
-        task.run();
-      }
-      catch (Throwable e) {
-        error[0] = e;
-      }
-    });
-    if (error[0] instanceof Error e) {
-      throw e;
-    }
-    if (error[0] instanceof Exception e) {
-      throw e;
-    }
+  private static void ui( UI.Task task ) {
+    UI.run(task);
   }
 }

@@ -68,6 +68,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.anaptecs.jeaf.developer.assistant.UI;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.FakeServer.Request;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.FakeServer.Response;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.BranchDeletion;
@@ -212,17 +213,15 @@ class PullRequestJobsTest {
       // Changes were already requested by the user, merge is blocked
       ui(( ) -> assertEquals(List.of("Submit Review", "Withdraw Review", "Refresh"), enabledActions(tabs)));
 
-      ui(( ) -> {
-        // Called while the dialog is open
-        tabs.getDisplay().asyncExec(( ) -> {
-          Shell dialog = reviewDialog();
-          find(dialog, Text.class, Text::getEditable).setText("Nice");
-          choose(dialog, "Approve");
-          press(dialog, "Submit Review");
-        });
+      UI.runWithDialog(( ) -> {
         click(tabs, "Submit Review");
         // No further changes until the answer is there
         assertEquals(List.of(), enabledActions(tabs));
+      }, ( ) -> {
+        Shell dialog = reviewDialog();
+        find(dialog, Text.class, Text::getEditable).setText("Nice");
+        choose(dialog, "Approve");
+        press(dialog, "Submit Review");
       });
       waitFor(( ) -> changes.get() == 1, "Listener was not called");
       assertEquals(1, server.requests.stream().filter(request -> request.body().contains("\"event\":\"APPROVE\",\"body\":\"Nice\"")).count());
@@ -236,12 +235,9 @@ class PullRequestJobsTest {
       Browser overview = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
       waitFor(( ) -> find(tabs.getParent(), Label.class,
           label -> label.getVisible() && label.getText().contains(PullRequestServer.NEW_COMMITS)) != null, "Hint is not shown");
-      ui(( ) -> {
-        tabs.getDisplay().asyncExec(( ) -> {
-          assertFalse(find(reviewDialog(), Button.class, button -> "Approve".equals(button.getText())).getEnabled());
-          press(reviewDialog(), IDialogConstants.CANCEL_LABEL);
-        });
-        click(tabs, "Submit Review");
+      UI.runWithDialog(( ) -> click(tabs, "Submit Review"), ( ) -> {
+        assertFalse(find(reviewDialog(), Button.class, button -> "Approve".equals(button.getText())).getEnabled());
+        press(reviewDialog(), IDialogConstants.CANCEL_LABEL);
       });
       // Only for changes on the server
       assertEquals(1, changes.get());
@@ -647,23 +643,15 @@ class PullRequestJobsTest {
       open(server, uri -> Optional.of(new ServerLogin("user", "token")));
       IEditorPart editor = waitForEditor();
       CTabFolder tabs = tabs(editor);
-      ui(( ) -> {
-        tabs.getDisplay().asyncExec(( ) -> {
-          find(reviewDialog(), Text.class, Text::getEditable).setText("Why?");
-          press(reviewDialog(), "Submit Review");
-        });
-        click(tabs, "Submit Review");
+      UI.runWithDialog(( ) -> click(tabs, "Submit Review"), ( ) -> {
+        find(reviewDialog(), Text.class, Text::getEditable).setText("Why?");
+        press(reviewDialog(), "Submit Review");
       });
       waitFor(( ) -> enabledActions(tabs).contains("Refresh"), "Review was not finished");
-      AtomicReference<String> comment = new AtomicReference<>();
-      ui(( ) -> {
-        tabs.getDisplay().asyncExec(( ) -> {
-          comment.set(find(reviewDialog(), Text.class, Text::getEditable).getText());
-          press(reviewDialog(), IDialogConstants.CANCEL_LABEL);
-        });
-        click(tabs, "Submit Review");
+      UI.runWithDialog(( ) -> click(tabs, "Submit Review"), ( ) -> {
+        assertEquals("Why?", find(reviewDialog(), Text.class, Text::getEditable).getText());
+        press(reviewDialog(), IDialogConstants.CANCEL_LABEL);
       });
-      assertEquals("Why?", comment.get());
       close(editor);
     }
   }
@@ -887,8 +875,8 @@ class PullRequestJobsTest {
     }
   }
 
-  private static void ui( Runnable task ) {
-    PlatformUI.getWorkbench().getDisplay().syncExec(task);
+  private static void ui( UI.Task task ) {
+    UI.run(task);
   }
 
   private static <T> T getInUI( Callable<T> task ) throws Exception {
