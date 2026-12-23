@@ -24,9 +24,11 @@ import org.eclipse.swt.dnd.Clipboard;
 import org.eclipse.swt.dnd.TextTransfer;
 import org.eclipse.swt.dnd.Transfer;
 import org.eclipse.swt.events.SelectionListener;
+import org.eclipse.swt.graphics.Font;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.RowLayout;
 import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Link;
 import org.eclipse.swt.widgets.Menu;
@@ -78,8 +80,7 @@ final class PullRequestHeader extends Composite {
     this.clipboard = clipboard;
     refresh = createAction("Refresh", "refresh", session::refresh);
     refresh.setToolTipText("Load the details again");
-    Label title = new Label(this, SWT.WRAP);
-    title.setText(escape(session.pullRequest().title() + " #" + session.pullRequest().number()));
+    Control title = createTitle();
     GridDataFactory.fillDefaults().align(SWT.FILL, SWT.CENTER).grab(true, false).applyTo(title);
     GridDataFactory.fillDefaults().align(SWT.END, SWT.BEGINNING).applyTo(createToolBar());
     createBranches();
@@ -93,23 +94,38 @@ final class PullRequestHeader extends Composite {
       GridLayoutFactory.fillDefaults().numColumns(2).margins(line, line).spacing(line, line / 2).applyTo(this);
       requestLayout();
     });
-    EclipseFonts.follow(this, JFaceResources.HEADER_FONT, font -> {
-      title.setFont(font);
-      title.requestLayout();
-    });
     session.addListener(this::updateHeader);
     updateHeader();
+  }
+
+  private Control createTitle( ) {
+    PullRequest pullRequest = session.pullRequest();
+    Composite row = new Composite(this, SWT.NONE);
+    Link number = new Link(row, SWT.NONE);
+    number.setText("<a>#" + pullRequest.number() + "</a>");
+    number.setToolTipText("Open the pull request in the browser");
+    number.addSelectionListener(
+        SelectionListener.widgetSelectedAdapter(event -> WebLinks.open(pullRequest.webURL(), getShell())));
+    GridDataFactory.fillDefaults().align(SWT.BEGINNING, SWT.BEGINNING).applyTo(number);
+    // Not part of the link, because it may contain tags
+    Label title = new Label(row, SWT.WRAP);
+    title.setText(escape(pullRequest.title()));
+    GridDataFactory.fillDefaults().align(SWT.FILL, SWT.BEGINNING).grab(true, false).applyTo(title);
+    EclipseFonts.follow(row, JFaceResources.HEADER_FONT, font -> {
+      Font bold = JFaceResources.getFontRegistry().getBold(JFaceResources.HEADER_FONT);
+      number.setFont(bold);
+      title.setFont(bold);
+      GridLayoutFactory.fillDefaults().numColumns(2)
+          .spacing(new PixelConverter(bold).convertWidthInCharsToPixels(1), 0).applyTo(row);
+      row.requestLayout();
+    });
+    return row;
   }
 
   private void createBranches( ) {
     PullRequest pullRequest = session.pullRequest();
     Composite row = new Composite(this, SWT.NONE);
     GridDataFactory.fillDefaults().grab(true, false).span(2, 1).applyTo(row);
-    Link number = new Link(row, SWT.NONE);
-    number.setText("<a>#" + pullRequest.number() + "</a>");
-    number.setToolTipText("Open the pull request in the browser");
-    number.addSelectionListener(
-        SelectionListener.widgetSelectedAdapter(event -> WebLinks.open(pullRequest.webURL(), getShell())));
     if (pullRequest.draft()) {
       new Badge(row, "Draft", true);
     }

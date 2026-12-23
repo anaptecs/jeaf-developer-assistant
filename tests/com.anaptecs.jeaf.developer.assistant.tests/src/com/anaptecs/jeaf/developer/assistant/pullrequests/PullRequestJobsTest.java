@@ -233,6 +233,11 @@ class PullRequestJobsTest {
       while (shell.getDisplay().readAndDispatch()) {
         assertFalse(shell.isDisposed());
       }
+      Link number = find(header, Link.class, link -> true);
+      Label title = find(header, Label.class, label -> label.getText().contains("Title"));
+      assertEquals("<a>#7</a> Title", number.getText() + " " + title.getText());
+      assertTrue(number.getLocation().x < title.getLocation().x);
+      assertEquals(SWT.BOLD, title.getFont().getFontData()[0].getStyle() & SWT.BOLD);
       assertTrue(find(header, Badge.class, badge -> badge.getText().equals("Draft")) != null);
       Badge source = find(header, Badge.class, badge -> badge.getText().equals(sourceBranch));
       Badge target = find(header, Badge.class, badge -> badge.getText().equals("main"));
@@ -639,7 +644,7 @@ class PullRequestJobsTest {
       });
       ui(( ) -> {
         assertEquals(dialogSize, fontSize(tabs));
-        assertEquals(dialogSize, fontSize(find(tabs.getParent(), Link.class, link -> true)));
+        assertEquals(dialogSize, fontSize(find(tabs.getParent(), Label.class, label -> label.getText().startsWith("Created by"))));
         assertEquals(21, fontSize(find(tabs.getParent(), Badge.class, badge -> true)));
         assertEquals(dialogSize, fontSize(find(tabs.getParent(), ToolBar.class, toolBar -> true)));
         assertEquals(dialogSize, fontSize(find(tabs.getItem(1).getControl(), Link.class, link -> true)));
