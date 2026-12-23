@@ -2,6 +2,7 @@ package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 
 import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.ActionContributionItem;
@@ -57,10 +58,7 @@ final class PullRequestHeader extends Composite {
     this.session = session;
     refresh = createAction("Refresh", "refresh", session::refresh);
     refresh.setToolTipText("Load the details again");
-    int line = new PixelConverter(this).convertHeightInCharsToPixels(1);
-    GridLayoutFactory.fillDefaults().numColumns(2).margins(line, line).spacing(line, line / 2).applyTo(this);
     Label title = new Label(this, SWT.WRAP);
-    title.setFont(JFaceResources.getHeaderFont());
     title.setText(escape(session.pullRequest().title() + " #" + session.pullRequest().number()));
     GridDataFactory.fillDefaults().align(SWT.FILL, SWT.CENTER).grab(true, false).applyTo(title);
     GridDataFactory.fillDefaults().align(SWT.END, SWT.BEGINNING).applyTo(createToolBar());
@@ -69,6 +67,16 @@ final class PullRequestHeader extends Composite {
     problems = new Label(this, SWT.WRAP);
     problems.setForeground(JFaceColors.getErrorText(getDisplay()));
     GridDataFactory.fillDefaults().grab(true, false).span(2, 1).applyTo(problems);
+    EclipseFonts.follow(this, JFaceResources.DIALOG_FONT, font -> {
+      Stream.of(getChildren()).filter(control -> control != title).forEach(control -> control.setFont(font));
+      int line = new PixelConverter(font).convertHeightInCharsToPixels(1);
+      GridLayoutFactory.fillDefaults().numColumns(2).margins(line, line).spacing(line, line / 2).applyTo(this);
+      requestLayout();
+    });
+    EclipseFonts.follow(this, JFaceResources.HEADER_FONT, font -> {
+      title.setFont(font);
+      title.requestLayout();
+    });
     session.addListener(this::updateHeader);
     updateHeader();
   }

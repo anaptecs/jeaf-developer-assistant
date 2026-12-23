@@ -49,7 +49,10 @@ public final class PullRequestEditor extends EditorPart {
     GridDataFactory.fillDefaults().grab(true, false).applyTo(new PullRequestHeader(content, session));
     tabs = new CTabFolder(content, SWT.TOP | SWT.FLAT);
     GridDataFactory.fillDefaults().grab(true, true).applyTo(tabs);
-    tabs.setTabHeight(new PixelConverter(tabs).convertHeightInCharsToPixels(2));
+    EclipseFonts.follow(tabs, JFaceResources.DIALOG_FONT, font -> {
+      tabs.setFont(font);
+      tabs.setTabHeight(new PixelConverter(font).convertHeightInCharsToPixels(2));
+    });
     addTab("Overview", PullRequestsView.PLUGIN_ID, "icons/pull_request.png",
         new PullRequestOverview(tabs, session, this::showThread));
     changes = new PullRequestChanges(tabs, session, ((PullRequestEditorInput) getEditorInput()).files());

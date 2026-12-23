@@ -48,6 +48,7 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Label;
+import org.eclipse.swt.widgets.Link;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.swt.widgets.Text;
 import org.eclipse.swt.widgets.ToolBar;
@@ -326,6 +327,10 @@ class PullRequestJobsTest {
     }
   }
 
+  private static int fontSize( Control control ) {
+    return control.getFont().getFontData()[0].getHeight();
+  }
+
   @Test
   void followFontsOfEclipse( ) throws Exception {
     FontRegistry fonts = JFaceResources.getFontRegistry();
@@ -362,6 +367,12 @@ class PullRequestJobsTest {
       ui(( ) -> {
         fonts.put(JFaceResources.DIALOG_FONT, new FontData[] { new FontData(dialogFont[0].getName(), dialogSize, SWT.NORMAL) });
         fonts.put(JFaceResources.TEXT_FONT, new FontData[] { new FontData("Courier", 21, SWT.NORMAL) });
+      });
+      ui(( ) -> {
+        assertEquals(dialogSize, fontSize(tabs));
+        assertEquals(dialogSize, fontSize(find(tabs.getParent(), Link.class, link -> true)));
+        assertEquals(dialogSize, fontSize(find(tabs.getParent(), ToolBar.class, toolBar -> true)));
+        assertEquals(dialogSize, fontSize(find(tabs.getItem(1).getControl(), Link.class, link -> true)));
       });
       String unit = Platform.OS.isMac() ? "px" : "pt";
       assertNotEquals(defaultSize, script(overview, size));
