@@ -327,7 +327,6 @@ final class GitHubServer implements PullRequestServer {
     JsonObject response = queryPullRequest(DETAILS, pullRequest, login);
     JsonObject repository = response.getAsJsonObject("data").getAsJsonObject("repository");
     JsonObject details = repository.getAsJsonObject("pullRequest");
-    JsonObject state = isStateUnknown(details) ? loadState(pullRequest, login) : response;
 
     // Details without access are missing in the answer
     Set<String> problems = new LinkedHashSet<>();
@@ -353,9 +352,16 @@ final class GitHubServer implements PullRequestServer {
     return new PullRequestDetails(
         JsonClient.text(details, "bodyHTML"), JsonClient.text(details, "headRefOid"),
         reviewers, toMyReview(response),
-        toMergeability(pullRequest(state)), toMergeOptions(repository, details, pullRequest.fromFork()), checks,
+        isStateUnknown(details) ? new Mergeability(MergeState.CHECKING, List.of()) : toMergeability(details),
+        toMergeOptions(repository, details, pullRequest.fromFork()), checks,
         threads, commits, toPeople(pullRequest.author(), reviewers, threads), pendingReview(details) != null,
         List.copyOf(problems));
+  }
+
+  @Override
+  public Mergeability loadMergeability( PullRequest pullRequest, ServerLogin login )
+    throws IOException, InterruptedException {
+    return toMergeability(pullRequest(loadState(pullRequest, login)));
   }
 
   private static List<Person> toPeople( String author, List<Reviewer> reviewers, List<CommentThread> threads ) {

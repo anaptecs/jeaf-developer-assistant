@@ -23,6 +23,8 @@ import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.core.runtime.SubMonitor;
 
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mergeability;
+
 /**
  * Loads pull requests from the servers and changes them there.
  */
@@ -129,6 +131,12 @@ final class PullRequestLoader {
   PullRequestDetails loadDetails( PullRequest pullRequest ) throws IOException, InterruptedException {
     RemoteRepository repository = pullRequest.repository();
     return connect(repository.server(), repository.serverType()).loadDetails(pullRequest,
+        logins.get(repository.server()));
+  }
+
+  Mergeability loadMergeability( PullRequest pullRequest ) throws IOException, InterruptedException {
+    RemoteRepository repository = pullRequest.repository();
+    return connect(repository.server(), repository.serverType()).loadMergeability(pullRequest,
         logins.get(repository.server()));
   }
 

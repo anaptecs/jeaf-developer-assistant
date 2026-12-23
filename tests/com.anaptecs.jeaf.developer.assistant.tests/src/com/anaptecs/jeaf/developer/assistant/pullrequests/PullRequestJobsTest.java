@@ -12,6 +12,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
@@ -42,6 +44,7 @@ import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.CTabItem;
 import org.eclipse.swt.graphics.FontData;
 import org.eclipse.swt.graphics.Image;
+import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Combo;
 import org.eclipse.swt.widgets.Composite;
@@ -202,6 +205,100 @@ class PullRequestJobsTest {
   }
 
   @Test
+  void openBeforeDetailsAreLoaded( ) throws Exception {
+    CountDownLatch answer = new CountDownLatch(1);
+    try (FakeServer server = new FakeServer(request -> {
+      await(answer);
+      return Response.ok(details());
+    })) {
+      open(server, uri -> Optional.of(new ServerLogin("user", "token")));
+      IEditorPart editor = waitForEditor();
+      CTabFolder tabs = tabsWhileLoading(editor);
+      // Changes don't wait for the details
+      waitFor(( ) -> find(tabs, Tree.class, tree -> true).getItemCount() == 2, "Files are not shown");
+      ui(( ) -> {
+        assertEquals("Loading details...", find(tabs, Text.class, Text::getVisible).getText());
+        assertEquals("> Hello.java", find(tabs, Tree.class, tree -> true).getSelection()[0].getText());
+        assertEquals(List.of(), enabledActions(tabs));
+      });
+
+      answer.countDown();
+      assertSame(tabs, tabs(editor));
+      Browser overview = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
+      waitFor(overview, "document.querySelector('.status')", "Details are not shown");
+      ui(( ) -> assertEquals("> Hello.java (2)", find(tabs, Tree.class, tree -> true).getSelection()[0].getText()));
+      close(editor);
+    }
+  }
+
+  private static void await( CountDownLatch latch ) {
+    try {
+      assertTrue(latch.await(10, TimeUnit.SECONDS));
+    }
+    catch (InterruptedException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  @Test
+  void mergeStateIsShownLater( ) throws Exception {
+    CountDownLatch checked = new CountDownLatch(1);
+    try (FakeServer server = new FakeServer(request -> {
+      if (request.body().contains("bodyHTML")) {
+        return Response.ok(details().replace("\"mergeable\": \"MERGEABLE\"", "\"mergeable\": \"UNKNOWN\""));
+      }
+      await(checked);
+      return Response.ok(GitHubServerTest.state("CLEAN", headCommit));
+    })) {
+      open(server, uri -> Optional.of(new ServerLogin("user", "token")));
+      IEditorPart editor = waitForEditor();
+      CTabFolder tabs = tabs(editor);
+      Browser overview = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
+      waitFor(overview, "document.querySelector('.merge')?.textContent.includes('Checking...')", "Details are not shown");
+      ui(( ) -> assertEquals(List.of("Submit Review", "Withdraw Review", "Refresh"), enabledActions(tabs)));
+      script(overview, "window.samePage = true");
+
+      checked.countDown();
+      waitFor(overview, "document.querySelector('.merge').textContent.includes('Can be merged')", "Merge state is not shown");
+      // Scroll position would be lost if the page was loaded again
+      assertEquals("true", script(overview, "window.samePage"));
+      ui(( ) -> assertEquals(List.of("Submit Review", "Withdraw Review", "Merge...", "Refresh"), enabledActions(tabs)));
+      close(editor);
+    }
+  }
+
+  @Test
+  void showThreadBeforeFilesAreLoaded( ) throws Exception {
+    PullRequestDetails details;
+    try (FakeServer server = new FakeServer(request -> Response.ok(details()))) {
+      details = new GitHubServer(new JsonClient(), server.uri()).loadDetails(PULL_REQUEST, new ServerLogin("user", "token"));
+    }
+    PullRequestBranch branch = new PullRequestBranch(PULL_REQUEST, local);
+    branch.fetch(NO_LOGINS);
+    List<ChangedFile> files = branch.changes();
+    String thread = details.threads().stream().filter(other -> other.anchor() != null).findFirst().orElseThrow().id();
+    PullRequestSession session = new PullRequestSession(PULL_REQUEST, null, null);
+    PullRequestChanges[] changes = new PullRequestChanges[1];
+    try {
+      ui(( ) -> {
+        Shell shell = new Shell();
+        shell.setLayout(new FillLayout());
+        shell.setSize(1000, 700);
+        changes[0] = new PullRequestChanges(shell, session);
+        shell.open();
+        session.setDetails(new Loaded<>(details, null));
+        changes[0].showThread(thread);
+        session.setFiles(new Loaded<>(files, null), headCommit);
+      });
+      Browser page = getInUI(( ) -> find(changes[0], Browser.class, browser -> true));
+      waitFor(page, "document.querySelector('.thread.shown')", "Comment is not shown");
+    }
+    finally {
+      ui(( ) -> changes[0].getShell().dispose());
+    }
+  }
+
+  @Test
   void reviewPullRequest( ) throws Exception {
     AtomicReference<String> currentCommit = new AtomicReference<>(headCommit);
     AtomicInteger changes = new AtomicInteger();
@@ -329,10 +426,12 @@ class PullRequestJobsTest {
 
   @Test
   void followFontsOfEclipse( ) throws Exception {
+    AtomicReference<String> description = new AtomicReference<>("Important");
     FontRegistry fonts = JFaceResources.getFontRegistry();
     FontData[] dialogFont = getInUI(( ) -> fonts.getFontData(JFaceResources.DIALOG_FONT));
     FontData[] textFont = getInUI(( ) -> fonts.getFontData(JFaceResources.TEXT_FONT));
-    try (FakeServer server = new FakeServer(request -> Response.ok(details()))) {
+    try (FakeServer server = new FakeServer(
+        request -> Response.ok(details().replace("Important", description.get())))) {
       open(server, uri -> Optional.of(new ServerLogin("user", "token")));
       CTabFolder tabs = tabs(waitForEditor());
       ui(( ) -> {
@@ -384,6 +483,7 @@ class PullRequestJobsTest {
       assertEquals("1", script(overview, lines));
 
       // Also for new pages
+      description.set("Changed");
       ui(( ) -> click(tabs, "Refresh"));
       waitFor(overview, "document.documentElement.style.fontSize === '' && document.querySelector('.status')", "Details were not loaded");
       assertNotEquals(defaultSize, script(overview, size));
@@ -810,15 +910,23 @@ class PullRequestJobsTest {
   }
 
   private void open( FakeServer server, Logins logins, Runnable changeListener ) {
-    IStatus status = new OpenPullRequestJob(PULL_REQUEST, local, logins, new PullRequestLoader(logins, server.uri()),
-        changeListener).run(new NullProgressMonitor());
-    assertTrue(status.isOK(), status.toString());
+    ui(( ) -> PullRequestEditor.open(PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage(),
+        new PullRequestSession(PULL_REQUEST, new PullRequestLoader(logins, server.uri()), changeListener), local, logins));
+  }
+
+  /**
+   * @return Tabs after details and changes were loaded.
+   */
+  private static CTabFolder tabs( IEditorPart editor ) throws Exception {
+    CTabFolder tabs = tabsWhileLoading(editor);
+    waitFor(( ) -> enabledActions(tabs).contains("Refresh"), "Pull request was not loaded");
+    return tabs;
   }
 
   /**
    * Content of the editor is created later than the editor itself.
    */
-  private static CTabFolder tabs( IEditorPart editor ) throws Exception {
+  private static CTabFolder tabsWhileLoading( IEditorPart editor ) throws Exception {
     CTabFolder[] tabs = new CTabFolder[1];
     waitFor(( ) -> {
       tabs[0] = findTabs(editor.getSite().getShell());

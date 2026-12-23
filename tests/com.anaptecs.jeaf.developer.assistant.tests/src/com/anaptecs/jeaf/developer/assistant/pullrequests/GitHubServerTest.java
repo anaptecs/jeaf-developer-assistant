@@ -11,6 +11,7 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -311,10 +312,16 @@ class GitHubServerTest {
 
   @Test
   void mergeabilityIsCheckedInTheBackground( ) throws Exception {
+    AtomicInteger checks = new AtomicInteger();
     try (FakeServer server = new FakeServer(request -> Response.ok(request.body().contains("createdAt")
-        ? DETAILS.replace("\"mergeable\": \"MERGEABLE\"", "\"mergeable\": \"UNKNOWN\"") : state("CLEAN", "abcdef")))) {
-      assertEquals(MergeState.MERGEABLE, loadDetails(server).mergeability().state());
-      assertEquals(2, server.requests.size());
+        ? DETAILS.replace("\"mergeable\": \"MERGEABLE\"", "\"mergeable\": \"UNKNOWN\"")
+        : checks.incrementAndGet() == 1 ? state("UNKNOWN", "abcdef").replace("\"MERGEABLE\"", "\"UNKNOWN\"")
+            : state("CLEAN", "abcdef")))) {
+      assertEquals(MergeState.CHECKING, loadDetails(server).mergeability().state());
+      assertEquals(1, server.requests.size());
+      assertEquals(new Mergeability(MergeState.MERGEABLE, List.of()),
+          new GitHubServer(new JsonClient(), server.uri()).loadMergeability(PULL_REQUEST, LOGIN));
+      assertEquals(2, checks.get());
     }
   }
 
@@ -514,7 +521,7 @@ class GitHubServerTest {
     return result;
   }
 
-  private static String state( String mergeState, String headCommit ) {
+  static String state( String mergeState, String headCommit ) {
     return """
         { "data": { "viewer": { "login": "ben" }, "repository": { "pullRequest": {
           "id": "PR", "state": "OPEN", "mergeable": "MERGEABLE", "mergeStateStatus": "%s", "headRefOid": "%s",

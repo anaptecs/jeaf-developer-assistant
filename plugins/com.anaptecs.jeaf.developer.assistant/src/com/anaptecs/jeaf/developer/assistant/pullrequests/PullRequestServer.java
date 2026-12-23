@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeRequest;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mergeability;
 
 /**
  * API of a server.
@@ -23,10 +24,16 @@ interface PullRequestServer {
     throws IOException, InterruptedException;
 
   /**
+   * @return Details, their merge state may still be {@link PullRequestDetails.MergeState#CHECKING}.
    * @throws IOException If the pull request can't be read. Problems with single details are part of the result.
    */
   PullRequestDetails loadDetails( PullRequest pullRequest, ServerLogin login )
     throws IOException, InterruptedException;
+
+  /**
+   * Waits until the server has checked whether the pull request can be merged. This may take several seconds.
+   */
+  Mergeability loadMergeability( PullRequest pullRequest, ServerLogin login ) throws IOException, InterruptedException;
 
   /**
    * @param headCommit Commit that was shown to the user, lines may be different in newer commits.

@@ -19,6 +19,7 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Com
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CommentThread;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Commit;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.MergeState;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mergeability;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Reviewer;
 
@@ -114,15 +115,7 @@ final class PullRequestPage {
     addChecks(details.checks());
 
     addTitle("Merge", -1);
-    MergeState state = details.mergeability().state();
-    html.append("<div class=\"merge\">").append(symbol(state == MergeState.MERGEABLE || state == MergeState.MERGED,
-        state != MergeState.UNKNOWN))
-        .append(state.label).append("</div>");
-    if (!details.mergeability().reasons().isEmpty()) {
-      html.append("<ul class=\"wrapped\">");
-      details.mergeability().reasons().forEach(reason -> html.append("<li>").append(escape(reason)).append("</li>"));
-      html.append("</ul>");
-    }
+    html.append("<div id=\"merge\">").append(createMergeStatus(details.mergeability())).append("</div>");
 
     addTitle("Reviewers", details.reviewers().size());
     html.append("<table class=\"list\">");
@@ -134,6 +127,23 @@ final class PullRequestPage {
           + escape(reviewer.name()), status.label);
     }
     html.append("</table>");
+  }
+
+  /**
+   * @return Content of the element with the ID merge.
+   */
+  static String createMergeStatus( Mergeability mergeability ) {
+    MergeState state = mergeability.state();
+    StringBuilder status = new StringBuilder("<div class=\"merge\">")
+        .append(symbol(state == MergeState.MERGEABLE || state == MergeState.MERGED,
+            state != MergeState.UNKNOWN && state != MergeState.CHECKING))
+        .append(state.label).append("</div>");
+    if (!mergeability.reasons().isEmpty()) {
+      status.append("<ul class=\"wrapped\">");
+      mergeability.reasons().forEach(reason -> status.append("<li>").append(escape(reason)).append("</li>"));
+      status.append("</ul>");
+    }
+    return status.toString();
   }
 
   /**

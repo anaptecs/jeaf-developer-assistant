@@ -144,7 +144,10 @@ class BitbucketServerTest {
           details.description());
       assertEquals(List.of(new Reviewer("Anna", ReviewStatus.APPROVED), new Reviewer("Ben", ReviewStatus.CHANGES_REQUESTED),
           new Reviewer("Carl", ReviewStatus.PENDING)), details.reviewers());
-      assertEquals(new Mergeability(MergeState.BLOCKED, List.of("You need 2 approvals.")), details.mergeability());
+      assertEquals(MergeState.CHECKING, details.mergeability().state());
+      assertTrue(server.requests.stream().noneMatch(request -> request.resource().endsWith("/merge")));
+      assertEquals(new Mergeability(MergeState.BLOCKED, List.of("You need 2 approvals.")),
+          new BitbucketServer(new JsonClient(), server.uri()).loadMergeability(pullRequest(server), LOGIN));
       assertEquals(List.of(new Check("Build #1", CheckState.SUCCESSFUL, "https://ci.example.org/1", "1",
           Instant.ofEpochMilli(1766000000000L), false),
           new Check("sonar", CheckState.RUNNING, "https://ci.example.org/2", "sonar", null, false),

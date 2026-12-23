@@ -192,16 +192,14 @@ final class BitbucketServer implements PullRequestServer {
     String resource = resource(pullRequest);
     JsonObject details = client.get(URI.create(server + API + resource), login.asBasic());
     String lastCommit = lastCommit(details);
-    MergeState closed = switch (JsonClient.text(details, "state")) {
+    MergeState mergeState = switch (JsonClient.text(details, "state")) {
       case "MERGED" -> MergeState.MERGED;
       case "DECLINED" -> MergeState.CLOSED;
-      default -> null;
+      default -> MergeState.CHECKING;
     };
 
     ExecutorService executor = Executors.newFixedThreadPool(PARALLEL_REQUESTS);
     try {
-      Future<Mergeability> mergeability = executor.submit(( ) -> closed != null ? new Mergeability(closed, List.of())
-          : toMergeability(client.get(URI.create(server + API + resource + "/merge"), login.asBasic())));
       Future<MergeOptions> mergeOptions = executor.submit(( ) -> toMergeOptions(client.get(
           URI.create(server + API + repositoryResource(pullRequest.repository()) + "/settings/pull-requests"),
           login.asBasic())));
@@ -223,7 +221,7 @@ final class BitbucketServer implements PullRequestServer {
           allThreads.stream().flatMap(thread -> thread.comments().stream()).anyMatch(Comment::draft);
       return new PullRequestDetails(
           Markdown.toHtml(JsonClient.text(details, "description")), lastCommit, toReviewers(details),
-          toMyReview(details, login), get(mergeability, new Mergeability(MergeState.UNKNOWN, List.of()), "Merge", problems),
+          toMyReview(details, login), new Mergeability(mergeState, List.of()),
           get(mergeOptions, null, "Merge options", problems),
           allChecks, allThreads,
           commits.stream().map(commit -> toCommit(commit, pullRequest.webURL())).toList(), toPeople(details), reviewStarted,
@@ -232,6 +230,12 @@ final class BitbucketServer implements PullRequestServer {
     finally {
       executor.shutdownNow();
     }
+  }
+
+  @Override
+  public Mergeability loadMergeability( PullRequest pullRequest, ServerLogin login )
+    throws IOException, InterruptedException {
+    return toMergeability(client.get(URI.create(server + API + resource(pullRequest) + "/merge"), login.asBasic()));
   }
 
   @Override

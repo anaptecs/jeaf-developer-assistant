@@ -4,11 +4,13 @@ import java.util.function.Consumer;
 
 import org.eclipse.jface.dialogs.IDialogSettings;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.browser.ProgressListener;
 import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.ui.PlatformUI;
 import org.osgi.framework.FrameworkUtil;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 
 /**
@@ -42,6 +44,9 @@ final class PullRequestOverview extends Composite {
     this.threadOpener = threadOpener;
     setLayout(new FillLayout());
     page = new PageBrowser(this, this::receive);
+    if (page.getBrowser() != null) {
+      page.getBrowser().addProgressListener(ProgressListener.completedAdapter(event -> updateMergeStatus()));
+    }
     session.addListener(this::updatePage);
     updatePage();
   }
@@ -51,14 +56,41 @@ final class PullRequestOverview extends Composite {
     if (details == shownDetails) {
       return;
     }
+    boolean samePage = isSamePage(details.value());
     shownDetails = details;
-    if (details.error() != null) {
+    if (samePage) {
+      // Keeps the scroll position
+      updateMergeStatus();
+    }
+    else if (details.isLoading()) {
+      page.showMessage("Loading details...");
+    }
+    else if (details.error() != null) {
       page.showMessage("Unable to load the details: " + details.error());
     }
     else {
       token = PageScript.createToken();
       page.showPage(
           theme -> PullRequestPage.create(session.pullRequest(), details.value(), getStatusWidth(), token, theme));
+    }
+  }
+
+  /**
+   * @return <code>true</code> if only the merge state is different.
+   */
+  private boolean isSamePage( PullRequestDetails details ) {
+    PullRequestDetails shown = shownDetails == null ? null : shownDetails.value();
+    return shown != null && details != null && shown.withMergeability(details.mergeability()).equals(details);
+  }
+
+  /**
+   * Also called after the page was loaded, because the merge state may be known earlier.
+   */
+  private void updateMergeStatus( ) {
+    if (shownDetails != null && shownDetails.value() != null && page.getBrowser() != null) {
+      page.getBrowser().execute("if (typeof TOKEN !== 'undefined' && TOKEN === '" + token
+          + "') document.getElementById('merge').innerHTML = "
+          + new Gson().toJson(PullRequestPage.createMergeStatus(shownDetails.value().mergeability())) + ";");
     }
   }
 

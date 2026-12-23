@@ -3,9 +3,16 @@ package com.anaptecs.jeaf.developer.assistant.pullrequests;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
+import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.jobs.ISchedulingRule;
+import org.eclipse.core.runtime.jobs.Job;
+import org.eclipse.ui.PlatformUI;
+
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.MergeState;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mergeability;
 
 /**
  * Pull request that is shown in an editor with the current state on the server.
@@ -36,29 +43,73 @@ final class PullRequestSession {
 
   private final ISchedulingRule rule = new Rule();
 
-  private Loaded<PullRequestDetails> details;
+  private Loaded<PullRequestDetails> details = Loaded.loading();
+
+  private Loaded<List<ChangedFile>> files = Loaded.loading();
 
   /**
    * Commit of the shown changes or <code>null</code> if nothing could be loaded.
    */
-  private final String openedCommit;
+  private String openedCommit;
 
   private boolean idle = true;
 
   private boolean disposed;
 
   /**
-   * @param openedCommit Commit of the shown changes or <code>null</code> if they could not be loaded.
    * @param changeListener Called after the pull request may have been changed on the server.
    */
-  PullRequestSession( PullRequest pullRequest, PullRequestLoader loader, Loaded<PullRequestDetails> details,
-      String openedCommit, Runnable changeListener ) {
+  PullRequestSession( PullRequest pullRequest, PullRequestLoader loader, Runnable changeListener ) {
     this.pullRequest = pullRequest;
     this.loader = loader;
-    this.details = details;
-    this.openedCommit =
-        openedCommit != null || details.error() != null ? openedCommit : details.value().headCommit();
     this.changeListener = changeListener;
+  }
+
+  /**
+   * Loads details and changes independently of each other. The work tree is not changed.
+   */
+  void load( LocalRepository local, Logins logins ) {
+    Job detailsJob = Job.create("Loading pull request #" + pullRequest.number(), monitor -> {
+      Loaded<PullRequestDetails> loaded = Loaded.of(( ) -> loader.loadDetails(pullRequest));
+      runInUI(( ) -> setDetails(loaded));
+      return Status.OK_STATUS;
+    });
+    detailsJob.setRule(rule);
+    detailsJob.schedule();
+    Job.create("Loading changes of pull request #" + pullRequest.number(), monitor -> {
+      AtomicReference<String> headCommit = new AtomicReference<>();
+      Loaded<List<ChangedFile>> loaded = Loaded.of(( ) -> {
+        PullRequestBranch branch = new PullRequestBranch(pullRequest, local);
+        branch.fetch(logins);
+        headCommit.set(branch.headCommit());
+        return branch.changes();
+      });
+      runInUI(( ) -> setFiles(loaded, headCommit.get()));
+      return Status.OK_STATUS;
+    }).schedule();
+  }
+
+  private static void runInUI( Runnable task ) {
+    PlatformUI.getWorkbench().getDisplay().asyncExec(task);
+  }
+
+  /**
+   * @param commit Commit of the changes or <code>null</code> if they could not be loaded.
+   */
+  void setFiles( Loaded<List<ChangedFile>> newFiles, String commit ) {
+    files = newFiles;
+    openedCommit = commit;
+    updateOpenedCommit();
+    notifyListeners();
+  }
+
+  /**
+   * Without changes, new commits are detected by means of the details that were loaded first.
+   */
+  private void updateOpenedCommit( ) {
+    if (openedCommit == null && !files.isLoading() && details.value() != null) {
+      openedCommit = details.value().headCommit();
+    }
   }
 
   PullRequest pullRequest( ) {
@@ -69,11 +120,15 @@ final class PullRequestSession {
     return details;
   }
 
+  Loaded<List<ChangedFile>> files( ) {
+    return files;
+  }
+
   /**
    * @return <code>false</code> while the pull request is reviewed, merged or loaded.
    */
   boolean isIdle( ) {
-    return idle;
+    return idle && !details.isLoading() && !files.isLoading();
   }
 
   boolean isGitHub( ) {
@@ -84,7 +139,7 @@ final class PullRequestSession {
    * @return <code>true</code> if the shown changes are no longer complete.
    */
   boolean hasNewCommits( ) {
-    return details.error() == null && openedCommit != null && !details.value().headCommit().equals(openedCommit);
+    return details.value() != null && openedCommit != null && !details.value().headCommit().equals(openedCommit);
   }
 
   /**
@@ -128,7 +183,7 @@ final class PullRequestSession {
     PullRequestActionJob job = createJob(name, action, ( newDetails, error ) -> {
       idle = true;
       result.accept(error);
-      update(newDetails);
+      setDetails(newDetails);
     });
     // Shows progress and errors in a dialog
     job.setUser(true);
@@ -147,7 +202,7 @@ final class PullRequestSession {
           if (!disposed) {
             result.accept(error);
           }
-          update(newDetails);
+          setDetails(newDetails);
           if (visible && error == null) {
             changeListener.run();
           }
@@ -170,9 +225,30 @@ final class PullRequestSession {
     return job;
   }
 
-  private void update( Loaded<PullRequestDetails> newDetails ) {
+  void setDetails( Loaded<PullRequestDetails> newDetails ) {
     details = newDetails;
+    updateOpenedCommit();
     notifyListeners();
+    if (!disposed && newDetails.value() != null && newDetails.value().mergeability().state() == MergeState.CHECKING) {
+      loadMergeability();
+    }
+  }
+
+  private void loadMergeability( ) {
+    Loaded<PullRequestDetails> checkedDetails = details;
+    Job.create("Checking pull request #" + pullRequest.number(), monitor -> {
+      Loaded<Mergeability> loaded = Loaded.of(( ) -> loader.loadMergeability(pullRequest));
+      runInUI(( ) -> {
+        // There may be newer details in the meantime
+        if (details == checkedDetails) {
+          Mergeability mergeability = loaded.error() == null ? loaded.value()
+              : new Mergeability(MergeState.UNKNOWN, List.of(loaded.error()));
+          details = new Loaded<>(checkedDetails.value().withMergeability(mergeability), null);
+          notifyListeners();
+        }
+      });
+      return Status.OK_STATUS;
+    }).schedule();
   }
 
   private void notifyListeners( ) {

@@ -29,6 +29,11 @@ record PullRequestDetails(String description, String headCommit, List<Reviewer> 
     return mergeability.state() != MergeState.MERGED && mergeability.state() != MergeState.CLOSED;
   }
 
+  PullRequestDetails withMergeability( Mergeability newMergeability ) {
+    return new PullRequestDetails(description, headCommit, reviewers, myReview, newMergeability, mergeOptions, checks,
+        threads, commits, people, reviewStarted, problems);
+  }
+
   /**
    * @return Hints that don't prevent the merge.
    */
@@ -68,7 +73,11 @@ record PullRequestDetails(String description, String headCommit, List<Reviewer> 
 
   enum MergeState {
     MERGEABLE("Can be merged"), BLOCKED("Can't be merged yet"), CONFLICTS("Has conflicts with the target branch"),
-    UNKNOWN("Unknown"), MERGED("Merged"), CLOSED("Closed");
+    UNKNOWN("Unknown"), MERGED("Merged"), CLOSED("Closed"),
+    /**
+     * Loaded separately, see {@link PullRequestServer#loadMergeability}.
+     */
+    CHECKING("Checking...");
 
     final String label;
 
