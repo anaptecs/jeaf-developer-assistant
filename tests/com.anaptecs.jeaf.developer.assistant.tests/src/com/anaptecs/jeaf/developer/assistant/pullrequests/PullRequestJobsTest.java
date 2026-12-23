@@ -219,7 +219,7 @@ class PullRequestJobsTest {
   }
 
   private static void checkBranches( String sourceBranch, boolean sameLine ) {
-    PullRequest pullRequest = new PullRequest(PULL_REQUEST.repository(), 7, "Title", "jane", sourceBranch, "main", "", "",
+    PullRequest pullRequest = new PullRequest(PULL_REQUEST.repository(), 7, "<a>Title</a> & more", "jane", sourceBranch, "main", "", "",
         Instant.EPOCH, true, false, "", false, false, Instant.EPOCH, "", null);
     Shell shell = new Shell();
     shell.setLayout(new FillLayout());
@@ -233,10 +233,9 @@ class PullRequestJobsTest {
       while (shell.getDisplay().readAndDispatch()) {
         assertFalse(shell.isDisposed());
       }
-      Link number = find(header, Link.class, link -> true);
-      Label title = find(header, Label.class, label -> label.getText().contains("Title"));
-      assertEquals("<a>#7</a> Title", number.getText() + " " + title.getText());
-      assertTrue(number.getLocation().x < title.getLocation().x);
+      Link title = find(header, Link.class, link -> true);
+      // Only the number is a link
+      assertEquals("<a>#7</a> <\u200Ba>Title<\u200B/a> && more", title.getText());
       assertEquals(SWT.BOLD, title.getFont().getFontData()[0].getStyle() & SWT.BOLD);
       assertTrue(find(header, Badge.class, badge -> badge.getText().equals("Draft")) != null);
       Badge source = find(header, Badge.class, badge -> badge.getText().equals(sourceBranch));
@@ -246,10 +245,12 @@ class PullRequestJobsTest {
       assertTrue(source.getSize().x <= source.getParent().getClientArea().width);
       assertTrue(target.getLocation().y + target.getSize().y <= target.getParent().getSize().y);
 
-      ToolItem copy = find(source.getParent(), ToolBar.class, toolBar -> true).getItem(0);
-      copy.notifyListeners(SWT.Selection, new Event());
-      target.getMenu().getItem(0).notifyListeners(SWT.Selection, new Event());
-      assertEquals(List.of(sourceBranch, "main"), clipboard);
+      Event click = new Event();
+      click.button = 1;
+      for (Control control : List.of(find(header, Label.class, label -> label.getText().equals("anaptecs/a:")), source, target)) {
+        control.notifyListeners(SWT.MouseUp, click);
+      }
+      assertEquals(List.of("https://github.com/anaptecs/a.git", sourceBranch, "main"), clipboard);
     }
     finally {
       shell.dispose();

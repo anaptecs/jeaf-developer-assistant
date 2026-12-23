@@ -23,19 +23,15 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.dnd.Clipboard;
 import org.eclipse.swt.dnd.TextTransfer;
 import org.eclipse.swt.dnd.Transfer;
+import org.eclipse.swt.events.MouseListener;
 import org.eclipse.swt.events.SelectionListener;
-import org.eclipse.swt.graphics.Font;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.RowLayout;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Link;
-import org.eclipse.swt.widgets.Menu;
-import org.eclipse.swt.widgets.MenuItem;
 import org.eclipse.swt.widgets.ToolBar;
-import org.eclipse.swt.widgets.ToolItem;
-import org.eclipse.ui.ISharedImages;
 import org.eclipse.ui.PlatformUI;
 
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.MergeState;
@@ -80,7 +76,7 @@ final class PullRequestHeader extends Composite {
     this.clipboard = clipboard;
     refresh = createAction("Refresh", "refresh", session::refresh);
     refresh.setToolTipText("Load the details again");
-    Control title = createTitle();
+    Link title = createTitle();
     GridDataFactory.fillDefaults().align(SWT.FILL, SWT.CENTER).grab(true, false).applyTo(title);
     GridDataFactory.fillDefaults().align(SWT.END, SWT.BEGINNING).applyTo(createToolBar());
     createBranches();
@@ -98,28 +94,19 @@ final class PullRequestHeader extends Composite {
     updateHeader();
   }
 
-  private Control createTitle( ) {
+  private Link createTitle( ) {
     PullRequest pullRequest = session.pullRequest();
-    Composite row = new Composite(this, SWT.NONE);
-    Link number = new Link(row, SWT.NONE);
-    number.setText("<a>#" + pullRequest.number() + "</a>");
-    number.setToolTipText("Open the pull request in the browser");
-    number.addSelectionListener(
+    Link title = new Link(this, SWT.NONE);
+    // An invisible space prevents that tags in the title become links
+    title.setText("<a>#" + pullRequest.number() + "</a> " + escape(pullRequest.title()).replace("<", "<\u200B"));
+    title.setToolTipText("Click the number to open the pull request in the browser");
+    title.addSelectionListener(
         SelectionListener.widgetSelectedAdapter(event -> WebLinks.open(pullRequest.webURL(), getShell())));
-    GridDataFactory.fillDefaults().align(SWT.BEGINNING, SWT.BEGINNING).applyTo(number);
-    // Not part of the link, because it may contain tags
-    Label title = new Label(row, SWT.WRAP);
-    title.setText(escape(pullRequest.title()));
-    GridDataFactory.fillDefaults().align(SWT.FILL, SWT.BEGINNING).grab(true, false).applyTo(title);
-    EclipseFonts.follow(row, JFaceResources.HEADER_FONT, font -> {
-      Font bold = JFaceResources.getFontRegistry().getBold(JFaceResources.HEADER_FONT);
-      number.setFont(bold);
-      title.setFont(bold);
-      GridLayoutFactory.fillDefaults().numColumns(2)
-          .spacing(new PixelConverter(bold).convertWidthInCharsToPixels(1), 0).applyTo(row);
-      row.requestLayout();
+    EclipseFonts.follow(title, JFaceResources.HEADER_FONT, font -> {
+      title.setFont(JFaceResources.getFontRegistry().getBold(JFaceResources.HEADER_FONT));
+      title.requestLayout();
     });
-    return row;
+    return title;
   }
 
   private void createBranches( ) {
@@ -131,11 +118,8 @@ final class PullRequestHeader extends Composite {
     }
     Label repository = new Label(row, SWT.NONE);
     repository.setText(escape(pullRequest.repository().fullName() + ":"));
+    copyOnClick(repository, pullRequest.repository().cloneURL());
     Badge source = createBranch(row, pullRequest.sourceBranch());
-    ToolItem copy = new ToolItem(new ToolBar(row, SWT.FLAT), SWT.PUSH);
-    copy.setImage(PlatformUI.getWorkbench().getSharedImages().getImage(ISharedImages.IMG_TOOL_COPY));
-    copy.setToolTipText("Copy the name of the source branch");
-    copy.addSelectionListener(SelectionListener.widgetSelectedAdapter(event -> clipboard.accept(pullRequest.sourceBranch())));
     new Label(row, SWT.NONE).setText("\u2192");
     Badge target = createBranch(row, pullRequest.targetBranch());
     EclipseFonts.follow(row, JFaceResources.DIALOG_FONT, font -> {
@@ -158,12 +142,18 @@ final class PullRequestHeader extends Composite {
 
   private Badge createBranch( Composite parent, String branch ) {
     Badge badge = new Badge(parent, branch, false);
-    Menu menu = new Menu(badge);
-    MenuItem copy = new MenuItem(menu, SWT.PUSH);
-    copy.setText("Copy Branch Name");
-    copy.addSelectionListener(SelectionListener.widgetSelectedAdapter(event -> clipboard.accept(branch)));
-    badge.setMenu(menu);
+    copyOnClick(badge, branch);
     return badge;
+  }
+
+  private void copyOnClick( Control control, String text ) {
+    control.setToolTipText("Click to copy " + escape(text));
+    control.setCursor(getDisplay().getSystemCursor(SWT.CURSOR_HAND));
+    control.addMouseListener(MouseListener.mouseUpAdapter(event -> {
+      if (event.button == 1) {
+        clipboard.accept(text);
+      }
+    }));
   }
 
   private static void copyToClipboard( String text ) {
