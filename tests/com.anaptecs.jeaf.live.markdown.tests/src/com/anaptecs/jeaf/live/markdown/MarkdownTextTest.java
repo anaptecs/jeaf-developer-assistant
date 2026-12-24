@@ -133,6 +133,19 @@ class MarkdownTextTest {
   }
 
   @Test
+  void usesSameLineBreaksOnAllPlatforms( ) {
+    UI.run(MarkdownMode.LIVE, text -> {
+      text.setMarkdown("a\r\nb\rc");
+      assertEquals("a\nb\nc", text.getMarkdown());
+      text.setSourceCaret(1);
+      Point selection = text.getSelection();
+      text.replaceTextRange(selection.x, 0, "\r\nx\r\ny");
+      assertEquals("a\nx\ny\nb\nc", text.getMarkdown());
+      assertTrue(text.isConsistent());
+    });
+  }
+
+  @Test
   void showsFormatWhileTyping( ) {
     UI.run(MarkdownMode.LIVE, text -> {
       type(text, "", "- [ ]", "- [ ]", "to do");

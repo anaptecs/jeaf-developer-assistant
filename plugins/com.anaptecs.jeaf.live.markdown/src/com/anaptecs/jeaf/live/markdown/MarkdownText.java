@@ -196,13 +196,17 @@ public final class MarkdownText extends StyledText {
    */
   public void setMarkdown( String text ) {
     checkWidget();
-    source.setText(text.replace("\r\n", "\n"));
+    source.setText(withUnixLineBreaks(text));
     history.clear();
     newText = true;
     parse();
     openSections = new HashSet<>(markdown.initiallyOpenSections());
     goalX = -1;
     update(0, 0, false);
+  }
+
+  private static String withUnixLineBreaks( String text ) {
+    return text.replace("\r\n", "\n").replace('\r', '\n');
   }
 
   /**
@@ -324,6 +328,8 @@ public final class MarkdownText extends StyledText {
       if (event.text.equals("\u00A0")) {
         event.text = " ";
       }
+      // On Windows, the enter key and the clipboard use other line breaks
+      event.text = withUnixLineBreaks(event.text);
     });
     addExtendedModifyListener(event -> {
       busy--;

@@ -71,11 +71,13 @@ final class UI {
       if (System.currentTimeMillis() > end) {
         throw new AssertionError("Timeout: " + description);
       }
-      if (!display.readAndDispatch()) {
-        // Wakes up the display, so that the time is checked
-        display.timerExec(50, ( ) -> {
-        });
-        display.sleep();
+      // Wakes up the display, so that the time is checked
+      display.timerExec(50, ( ) -> {
+      });
+      display.sleep();
+      // On Windows and Linux, results of other threads are handled after all other events. The condition may cause new ones.
+      while (display.readAndDispatch() && System.currentTimeMillis() < end) {
+        // Next event
       }
     }
   }
