@@ -1,6 +1,6 @@
 Manifest-Version: 1.0
 Bundle-ManifestVersion: 2
-Bundle-SymbolicName: com.anaptecs.jeaf.live.markdown
+Bundle-SymbolicName: com.anaptecs.jeaf.live.markdown;singleton:=true
 Bundle-Version: 1.0.0.qualifier
 Bundle-Name: Live Markdown for Eclipse
 Bundle-Vendor: anaptecs GmbH

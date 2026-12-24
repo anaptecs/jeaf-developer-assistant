@@ -3,6 +3,7 @@ package com.anaptecs.jeaf.live.markdown;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.HashSet;
 import java.util.List;
@@ -80,6 +81,10 @@ public final class MarkdownText extends StyledText {
 
   private final Caret defaultCaret;
 
+  private final List<Runnable> modeListeners = new ArrayList<>();
+
+  private final SourceCommand sourceCommand;
+
   private MarkdownTheme theme;
 
   private MarkdownMode mode;
@@ -153,6 +158,7 @@ public final class MarkdownText extends StyledText {
     addKeyListeners();
     addMouseListeners();
     addAccessibility();
+    sourceCommand = new SourceCommand(this);
     addPaintObjectListener(event -> {
       if (event.style.data instanceof Drawing drawing) {
         event.gc.setAntialias(SWT.ON);
@@ -226,6 +232,37 @@ public final class MarkdownText extends StyledText {
     openSections = new HashSet<>(markdown.initiallyOpenSections());
     applyMode();
     refresh(true);
+    sourceCommand.update();
+    fireModeChanged();
+  }
+
+  /**
+   * Switches between live editing and source. Texts that are only displayed don't change.
+   */
+  public void toggleSource( ) {
+    checkWidget();
+    if (mode != MarkdownMode.DISPLAY) {
+      setMode(mode == MarkdownMode.SOURCE ? MarkdownMode.LIVE : MarkdownMode.SOURCE);
+      showSelection();
+    }
+  }
+
+  /**
+   * @param listener Is called after the mode or the shortcut to change it was changed.
+   */
+  void addModeListener( Runnable listener ) {
+    modeListeners.add(listener);
+  }
+
+  void fireModeChanged( ) {
+    List.copyOf(modeListeners).forEach(Runnable::run);
+  }
+
+  /**
+   * @return Shortcut to switch to the source or <code>null</code>.
+   */
+  String getSourceShortcut( ) {
+    return sourceCommand.getShortcut();
   }
 
   /**

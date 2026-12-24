@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+	<!-- Is active while a Markdown text that can be edited has the focus -->
+	<extension point="org.eclipse.ui.contexts">
+		<context
+			id="com.anaptecs.jeaf.live.markdown.editing"
+			name="Editing Markdown"
+			description="Markdown text with the cursor"
+			parentId="org.eclipse.ui.textEditorScope"/>
+	</extension>
+	<extension point="org.eclipse.ui.commands">
+		<command
+			id="com.anaptecs.jeaf.live.markdown.toggleSource"
+			categoryId="org.eclipse.ui.category.textEditor"
+			name="Show Markdown Source"
+			description="Switches between live editing and source of a Markdown text"/>
+	</extension>
+	<extension point="org.eclipse.ui.commandImages">
+		<image
+			commandId="com.anaptecs.jeaf.live.markdown.toggleSource"
+			icon="icons/source.png"/>
+	</extension>
+	<!-- Has priority over the command to zoom out of the text editors -->
+	<extension point="org.eclipse.ui.bindings">
+		<key
+			commandId="com.anaptecs.jeaf.live.markdown.toggleSource"
+			contextId="com.anaptecs.jeaf.live.markdown.editing"
+			schemeId="org.eclipse.ui.defaultAcceleratorConfiguration"
+			sequence="M1+-"/>
+	</extension>
+</plugin>

@@ -20,6 +20,7 @@ Collection of tools that improve productivity when working with Eclipse.
 Text control for Eclipse plug-ins that shows Markdown formatted. It is a plug-in of its own and doesn't need the JEAF Developer Assistant.
 
 - **Three modes:** formatted text, live editing (the Markdown characters are only visible at the cursor) and source.
+  *Cmd+-* / *Ctrl+-* or the button of `ToggleSourceAction` switches between live editing and source.
 - **Supported:** headings, lists, task lists, tables, quotes, code, links, pictures, strikethrough and common HTML tags including sections that can be collapsed.
 - **Look:** follows the fonts and colors of Eclipse, also the dark theme.
 - **Code:** is colored if [TM4E](https://github.com/eclipse-tm4e/tm4e) and its language pack are installed.
