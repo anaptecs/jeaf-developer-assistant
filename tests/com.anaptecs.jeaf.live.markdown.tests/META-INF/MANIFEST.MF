@@ -1,0 +1,14 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: Live Markdown for Eclipse Tests
+Bundle-SymbolicName: com.anaptecs.jeaf.live.markdown.tests
+Bundle-Version: 1.0.0.qualifier
+Bundle-Vendor: anaptecs GmbH
+Fragment-Host: com.anaptecs.jeaf.live.markdown
+Require-Bundle: org.eclipse.e4.ui.css.swt.theme
+Bundle-RequiredExecutionEnvironment: JavaSE-17
+Import-Package: com.sun.net.httpserver,
+ org.junit.jupiter.api;version="[5.0.0,6.0.0)",
+ org.junit.jupiter.api.function;version="[5.0.0,6.0.0)",
+ org.junit.jupiter.api.io;version="[5.0.0,6.0.0)"
+Automatic-Module-Name: com.anaptecs.jeaf.live.markdown.tests

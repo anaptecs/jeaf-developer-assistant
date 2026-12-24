@@ -1,0 +1,22 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-SymbolicName: com.anaptecs.jeaf.live.markdown
+Bundle-Version: 1.0.0.qualifier
+Bundle-Name: Live Markdown for Eclipse
+Bundle-Vendor: anaptecs GmbH
+Bundle-License: Apache-2.0;link="https://www.apache.org/licenses/LICENSE-2.0"
+Require-Bundle: org.eclipse.ui,
+ org.eclipse.core.runtime,
+ org.eclipse.jface.text,
+ org.eclipse.tm4e.core;resolution:=optional,
+ org.eclipse.tm4e.registry;resolution:=optional,
+ org.eclipse.tm4e.ui;resolution:=optional
+Import-Package: org.commonmark;version="[0.24.0,1.0.0)",
+ org.commonmark.ext.gfm.tables;version="[0.24.0,1.0.0)",
+ org.commonmark.node;version="[0.24.0,1.0.0)",
+ org.commonmark.parser;version="[0.24.0,1.0.0)",
+ org.commonmark.parser.delimiter;version="[0.24.0,1.0.0)"
+Export-Package: com.anaptecs.jeaf.live.markdown
+Bundle-RequiredExecutionEnvironment: JavaSE-17
+Bundle-ActivationPolicy: lazy
+Automatic-Module-Name: com.anaptecs.jeaf.live.markdown
