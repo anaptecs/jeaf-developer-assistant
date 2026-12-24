@@ -59,7 +59,8 @@ class FontsTest {
     try (FakeServer server = new FakeServer(request -> Response.ok(GitHubServerTest.DETAILS))) {
       PullRequestDetails details = new GitHubServer(new JsonClient(), server.uri()).loadDetails(PULL_REQUEST,
           new ServerLogin("user", "token"));
-      UI.run(( ) -> check(new ReviewDialog(shell(), PULL_REQUEST, details, "Obstacle", "")));
+      UI.run(( ) -> check(new ReviewDialog(shell(), PULL_REQUEST, details,
+          new PeopleSearch(new PullRequestSession(PULL_REQUEST, null, null)), "Obstacle", "")));
     }
   }
 

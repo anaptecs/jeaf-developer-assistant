@@ -58,6 +58,8 @@ import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Link;
 import org.eclipse.swt.widgets.Shell;
+import org.eclipse.swt.widgets.Table;
+import org.eclipse.swt.widgets.TableItem;
 import org.eclipse.swt.widgets.Text;
 import org.eclipse.swt.widgets.ToolBar;
 import org.eclipse.swt.widgets.ToolItem;
@@ -68,6 +70,7 @@ import org.eclipse.ui.IEditorSite;
 import org.eclipse.ui.ISharedImages;
 import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.PlatformUI;
+import org.eclipse.ui.forms.widgets.Hyperlink;
 import org.eclipse.ui.actions.ActionFactory;
 import org.eclipse.ui.intro.IIntroManager;
 import org.junit.jupiter.api.AfterEach;
@@ -233,10 +236,12 @@ class PullRequestJobsTest {
       while (shell.getDisplay().readAndDispatch()) {
         assertFalse(shell.isDisposed());
       }
-      Link title = find(header, Link.class, link -> true);
-      // Only the number is a link
-      assertEquals("<a>#7</a> <\u200Ba>Title<\u200B/a> && more", title.getText());
+      Hyperlink number = find(header, Hyperlink.class, link -> true);
+      Label title = find(header, Label.class, label -> label.getText().equals("<a>Title</a> && more"));
+      assertEquals("#7", number.getText());
+      assertFalse(number.isUnderlined());
       assertEquals(SWT.BOLD, title.getFont().getFontData()[0].getStyle() & SWT.BOLD);
+      assertEquals(title.getFont(), number.getFont());
       assertTrue(find(header, Badge.class, badge -> badge.getText().equals("Draft")) != null);
       Badge source = find(header, Badge.class, badge -> badge.getText().equals(sourceBranch));
       Badge target = find(header, Badge.class, badge -> badge.getText().equals("main"));
@@ -858,6 +863,92 @@ class PullRequestJobsTest {
     }
   }
 
+  @Test
+  void mentionPeopleInReview( ) throws Exception {
+    AtomicReference<String> answer = new AtomicReference<>("{\"data\":{\"repository\":{\"mentionableUsers\":{\"nodes\":["
+        + "{\"login\":\"berta\",\"name\":\"Berta\"},{\"login\":\"ben\",\"name\":\"Ben Smith\"}]}}}}");
+    PullRequestDetails details = loadDetails();
+    try (FakeServer server = new FakeServer(request -> Response.ok(answer.get()))) {
+      PullRequestSession session = new PullRequestSession(PULL_REQUEST,
+          new PullRequestLoader(uri -> Optional.of(new ServerLogin("user", "token")), server.uri()), null);
+      ReviewDialog[] dialog = new ReviewDialog[1];
+      ui(( ) -> {
+        session.setDetails(new Loaded<>(details, null));
+        dialog[0] = new ReviewDialog(PlatformUI.getWorkbench().getActiveWorkbenchWindow().getShell(), PULL_REQUEST,
+            details, new PeopleSearch(session), null, "");
+        dialog[0].setBlockOnOpen(false);
+        dialog[0].open();
+      });
+      try {
+        Text comment = getInUI(( ) -> find(dialog[0].getShell(), Text.class, Text::getEditable));
+
+        // Only the people of the pull request
+        write(comment, "Hello @");
+        waitFor(( ) -> proposals(comment).equals(List.of("jane", "anna", "ben", "carl")), "People are not shown");
+        write(comment, "mail@");
+        waitFor(( ) -> proposals(comment).isEmpty(), "List is not closed");
+        assertEquals(0, server.requests.size());
+
+        write(comment, "Hello @be");
+        waitFor(( ) -> proposals(comment).equals(List.of("ben Ben Smith", "berta Berta")), "Users of the server are not shown");
+        ui(( ) -> {
+          assertFalse(press(comment, SWT.ARROW_DOWN));
+          assertFalse(press(comment, SWT.CR));
+          assertEquals("Hello @berta ", comment.getText());
+          assertEquals(List.of(), proposals(comment));
+        });
+
+        write(comment, "@be");
+        waitFor(( ) -> !proposals(comment).isEmpty(), "People are not shown");
+        ui(( ) -> {
+          // Only closes the list
+          Event escape = new Event();
+          escape.detail = SWT.TRAVERSE_ESCAPE;
+          escape.doit = true;
+          comment.notifyListeners(SWT.Traverse, escape);
+          assertFalse(escape.doit);
+          assertFalse(press(comment, SWT.ESC));
+          assertEquals(List.of(), proposals(comment));
+          // Next one closes the dialog
+          escape.doit = true;
+          comment.notifyListeners(SWT.Traverse, escape);
+          assertTrue(escape.doit);
+        });
+
+        answer.set("{\"data\":{\"repository\":null},\"errors\":[{\"path\":[\"repository\"],\"message\":\"Not allowed\"}]}");
+        write(comment, "@x");
+        waitFor(( ) -> proposals(comment).equals(List.of("Unable to search: Not allowed")), "Error is not shown");
+        ui(( ) -> assertTrue(press(comment, SWT.CR)));
+      }
+      finally {
+        ui(( ) -> dialog[0].close());
+      }
+    }
+  }
+
+  private static void write( Text field, String text ) {
+    ui(( ) -> {
+      field.setText(text);
+      field.setSelection(text.length());
+    });
+  }
+
+  /**
+   * @return <code>true</code> if the key is processed by the text field.
+   */
+  private static boolean press( Text field, int key ) {
+    Event event = new Event();
+    event.keyCode = key;
+    event.doit = true;
+    field.notifyListeners(SWT.KeyDown, event);
+    return event.doit;
+  }
+
+  private static List<String> proposals( Text field ) {
+    return Stream.of(field.getShell().getShells()).map(popup -> find(popup, Table.class, table -> true))
+        .flatMap(table -> Stream.of(table.getItems())).map(TableItem::getText).toList();
+  }
+
   private static void press( Browser page, String key ) throws Exception {
     script(page, "document.querySelector('.editor textarea').dispatchEvent("
         + "new KeyboardEvent('keydown', { key: '" + key + "', bubbles: true, cancelable: true }))");
@@ -942,7 +1033,7 @@ class PullRequestJobsTest {
     PullRequestDetails details = loadDetails();
     ui(( ) -> {
       ReviewDialog dialog = new ReviewDialog(PlatformUI.getWorkbench().getActiveWorkbenchWindow().getShell(),
-          PULL_REQUEST, details, null, "");
+          PULL_REQUEST, details, new PeopleSearch(new PullRequestSession(PULL_REQUEST, null, null)), null, "");
       dialog.setBlockOnOpen(false);
       dialog.open();
       Shell shell = dialog.getShell();
