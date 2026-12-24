@@ -11,6 +11,9 @@
 			<unit id="org.eclipse.egit.feature.group" version="0.0.0"/>
 			<unit id="com.google.gson" version="0.0.0"/>
 			<unit id="com.sun.jna" version="0.0.0"/>
+			<!-- Optional syntax highlighting for code in Markdown texts -->
+			<unit id="org.eclipse.tm4e.feature.feature.group" version="0.0.0"/>
+			<unit id="org.eclipse.tm4e.language_pack.feature.feature.group" version="0.0.0"/>
 		</location>
 		<!-- Markdown library, not yet part of Eclipse 2024-09 -->
 		<location includeAllPlatforms="false" includeConfigurePhase="false" includeMode="planner" includeSource="false" type="InstallableUnit">

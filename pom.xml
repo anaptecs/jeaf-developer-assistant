@@ -17,6 +17,9 @@
 	</licenses>
 
 	<modules>
+		<module>plugins/com.anaptecs.jeaf.live.markdown</module>
+		<module>tests/com.anaptecs.jeaf.live.markdown.tests</module>
+		<module>features/com.anaptecs.jeaf.live.markdown.feature</module>
 		<module>plugins/com.anaptecs.jeaf.developer.assistant</module>
 		<module>tests/com.anaptecs.jeaf.developer.assistant.tests</module>
 		<module>features/com.anaptecs.jeaf.developer.assistant.feature</module>

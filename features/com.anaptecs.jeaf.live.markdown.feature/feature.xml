@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feature
+      id="com.anaptecs.jeaf.live.markdown.feature"
+      label="Live Markdown for Eclipse"
+      version="1.0.0.qualifier"
+      provider-name="anaptecs GmbH">
+
+   <description>
+      Text control that shows Markdown formatted, also while it is edited. Code is colored if TM4E is installed.
+   </description>
+
+   <license url="https://www.apache.org/licenses/LICENSE-2.0">
+      Apache License, Version 2.0
+   </license>
+
+   <plugin
+         id="com.anaptecs.jeaf.live.markdown"
+         version="0.0.0"/>
+
+</feature>
