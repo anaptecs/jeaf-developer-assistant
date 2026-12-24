@@ -29,6 +29,8 @@ final class ReviewDialog extends TitleAreaDialog {
 
   private final String obstacle;
 
+  private final PeopleSearch peopleSearch;
+
   private Text commentText;
 
   private String comment;
@@ -36,13 +38,16 @@ final class ReviewDialog extends TitleAreaDialog {
   private ReviewAction action = ReviewAction.COMMENT;
 
   /**
+   * @param peopleSearch Proposes users in the comment.
    * @param obstacle Reason why only comments are possible or <code>null</code>.
    * @param comment Initial text.
    */
-  ReviewDialog( Shell parent, PullRequest pullRequest, PullRequestDetails details, String obstacle, String comment ) {
+  ReviewDialog( Shell parent, PullRequest pullRequest, PullRequestDetails details, PeopleSearch peopleSearch,
+      String obstacle, String comment ) {
     super(parent);
     this.pullRequest = pullRequest;
     this.details = details;
+    this.peopleSearch = peopleSearch;
     this.obstacle = obstacle;
     this.comment = comment;
     setHelpAvailable(false);
@@ -87,6 +92,7 @@ final class ReviewDialog extends TitleAreaDialog {
     commentText = new Text(content, SWT.MULTI | SWT.BORDER | SWT.V_SCROLL | SWT.WRAP);
     commentText.setText(comment.replace("\n", commentText.getLineDelimiter()));
     commentText.addModifyListener(event -> validate());
+    MentionPopup.install(commentText, peopleSearch);
     GridDataFactory.fillDefaults().grab(true, true)
         .hint(convertWidthInCharsToPixels(COMMENT_CHARACTERS), convertHeightInCharsToPixels(COMMENT_LINES))
         .applyTo(commentText);

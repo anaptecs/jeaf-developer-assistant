@@ -2,7 +2,6 @@ package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -70,11 +69,6 @@ final class PullRequestChanges extends Composite {
 
   private static final Gson GSON = new Gson();
 
-  /**
-   * Avoids a request for every typed letter.
-   */
-  private static final int SEARCH_DELAY_MILLIS = 250;
-
   private final PullRequestSession session;
 
   private final SashForm sash;
@@ -124,10 +118,7 @@ final class PullRequestChanges extends Composite {
    */
   private String startThread;
 
-  /**
-   * Last search for people or <code>null</code>.
-   */
-  private Job peopleSearch;
+  private final PeopleSearch peopleSearch;
 
   /**
    * <code>null</code> until the changes of the file are loaded.
@@ -154,6 +145,7 @@ final class PullRequestChanges extends Composite {
   PullRequestChanges( Composite parent, PullRequestSession session ) {
     super(parent, SWT.NONE);
     this.session = session;
+    peopleSearch = new PeopleSearch(session);
     GridLayoutFactory.fillDefaults().applyTo(this);
     addDisposeListener(event -> icons.dispose());
     sash = new SashForm(this, SWT.VERTICAL);
@@ -585,44 +577,12 @@ final class PullRequestChanges extends Composite {
     }
   }
 
-  /**
-   * Shows the people of the pull request and adds other users as soon as the server has answered.
-   */
   private void findPeople( String query ) {
-    if (peopleSearch != null) {
-      peopleSearch.cancel();
-    }
-    PullRequestDetails details = session.details().value();
-    Map<String, Person> people = new LinkedHashMap<>();
-    if (details != null) {
-      details.people().stream().filter(person -> person.matches(query))
-          .forEach(person -> people.put(person.login(), person));
-    }
-    showPeople(query, people, query.isEmpty() ? "" : "Searching...");
-    if (query.isEmpty()) {
-      return;
-    }
-    peopleSearch = Job.create("Searching people", monitor -> {
-      Loaded<List<Person>> found = Loaded.of(( ) -> session.findPeople(query));
-      PlatformUI.getWorkbench().getDisplay().asyncExec(( ) -> {
-        if (isDisposed() || monitor.isCanceled()) {
-          return;
-        }
-        if (found.error() == null) {
-          found.value().forEach(person -> people.put(person.login(), person));
-        }
-        showPeople(query, people, found.error() == null ? "" : "Unable to search: " + found.error());
-      });
-      return Status.OK_STATUS;
+    peopleSearch.find(query, ( people, message ) -> {
+      if (!isDisposed() && pageLoaded) {
+        call("showPeople", GSON.toJsonTree(query), GSON.toJsonTree(people), GSON.toJsonTree(message));
+      }
     });
-    peopleSearch.setSystem(true);
-    peopleSearch.schedule(SEARCH_DELAY_MILLIS);
-  }
-
-  private void showPeople( String query, Map<String, Person> people, String message ) {
-    if (pageLoaded) {
-      call("showPeople", GSON.toJsonTree(query), GSON.toJsonTree(people.values()), GSON.toJsonTree(message));
-    }
   }
 
   private void change( String name, PullRequestLoader.Change change, boolean visible ) {

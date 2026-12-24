@@ -25,14 +25,17 @@ import org.eclipse.swt.dnd.TextTransfer;
 import org.eclipse.swt.dnd.Transfer;
 import org.eclipse.swt.events.MouseListener;
 import org.eclipse.swt.events.SelectionListener;
+import org.eclipse.swt.graphics.Font;
+import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.RowLayout;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Label;
-import org.eclipse.swt.widgets.Link;
 import org.eclipse.swt.widgets.ToolBar;
 import org.eclipse.ui.PlatformUI;
+import org.eclipse.ui.forms.events.IHyperlinkListener;
+import org.eclipse.ui.forms.widgets.Hyperlink;
 
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.MergeState;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.ReviewStatus;
@@ -76,7 +79,7 @@ final class PullRequestHeader extends Composite {
     this.clipboard = clipboard;
     refresh = createAction("Refresh", "refresh", session::refresh);
     refresh.setToolTipText("Load the details again");
-    Link title = createTitle();
+    Control title = createTitle();
     GridDataFactory.fillDefaults().align(SWT.FILL, SWT.CENTER).grab(true, false).applyTo(title);
     GridDataFactory.fillDefaults().align(SWT.END, SWT.BEGINNING).applyTo(createToolBar());
     createBranches();
@@ -94,19 +97,50 @@ final class PullRequestHeader extends Composite {
     updateHeader();
   }
 
-  private Link createTitle( ) {
+  private Control createTitle( ) {
     PullRequest pullRequest = session.pullRequest();
-    Link title = new Link(this, SWT.NONE);
-    // An invisible space prevents that tags in the title become links
-    title.setText("<a>#" + pullRequest.number() + "</a> " + escape(pullRequest.title()).replace("<", "<\u200B"));
-    title.setToolTipText("Click the number to open the pull request in the browser");
-    title.addSelectionListener(
-        SelectionListener.widgetSelectedAdapter(event -> WebLinks.open(pullRequest.webURL(), getShell())));
-    EclipseFonts.follow(title, JFaceResources.HEADER_FONT, font -> {
-      title.setFont(JFaceResources.getFontRegistry().getBold(JFaceResources.HEADER_FONT));
-      title.requestLayout();
+    Composite row = new Composite(this, SWT.NONE);
+    // The link of SWT is always underlined
+    Hyperlink number = new Hyperlink(row, SWT.NONE) {
+      {
+        // Same height as the title
+        marginHeight = 0;
+      }
+    };
+    number.setText("#" + pullRequest.number());
+    number.setToolTipText("Open the pull request in the browser");
+    number.setForeground(JFaceColors.getHyperlinkText(getDisplay()));
+    number.setCursor(getDisplay().getSystemCursor(SWT.CURSOR_HAND));
+    number.addHyperlinkListener(
+        IHyperlinkListener.linkActivatedAdapter(event -> WebLinks.open(pullRequest.webURL(), getShell())));
+    GridDataFactory.fillDefaults().align(SWT.BEGINNING, SWT.BEGINNING).applyTo(number);
+    Label title = new Label(row, SWT.WRAP);
+    title.setText(escape(pullRequest.title()));
+    GridDataFactory.fillDefaults().align(SWT.FILL, SWT.BEGINNING).grab(true, false).applyTo(title);
+    EclipseFonts.follow(row, JFaceResources.HEADER_FONT, font -> {
+      Font bold = JFaceResources.getFontRegistry().getBold(JFaceResources.HEADER_FONT);
+      number.setFont(bold);
+      title.setFont(bold);
+      // Together with the margins of the controls as wide as a space
+      int space = textWidth(title, " ") - (margins(number, number.getText()) + margins(title, pullRequest.title())) / 2;
+      GridLayoutFactory.fillDefaults().numColumns(2).spacing(Math.max(0, space), 0).applyTo(row);
+      row.requestLayout();
     });
-    return title;
+    return row;
+  }
+
+  /**
+   * @return Width of the left and right margin.
+   */
+  private static int margins( Control control, String text ) {
+    return control.computeSize(SWT.DEFAULT, SWT.DEFAULT).x - textWidth(control, text);
+  }
+
+  private static int textWidth( Control control, String text ) {
+    GC gc = new GC(control);
+    int width = gc.textExtent(text).x;
+    gc.dispose();
+    return width;
   }
 
   private void createBranches( ) {
@@ -236,7 +270,8 @@ final class PullRequestHeader extends Composite {
     String obstacle = !current.open() ? "The pull request is not open"
         : session.pullRequest().createdByMe() ? "You can't review your own pull request"
             : session.hasNewCommits() ? PullRequestServer.NEW_COMMITS : null;
-    ReviewDialog dialog = new ReviewDialog(getShell(), session.pullRequest(), current, obstacle, unsentComment);
+    ReviewDialog dialog = new ReviewDialog(getShell(), session.pullRequest(), current, new PeopleSearch(session),
+        obstacle, unsentComment);
     if (dialog.open() == Window.OK) {
       ReviewAction action = dialog.getAction();
       String comment = dialog.getComment();
