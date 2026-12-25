@@ -45,6 +45,14 @@ final class EditHistory {
     }
   }
 
+  boolean canUndo( ) {
+    return !undo.isEmpty();
+  }
+
+  boolean canRedo( ) {
+    return !redo.isEmpty();
+  }
+
   /**
    * @return Change that has to be reverted or <code>null</code>.
    */

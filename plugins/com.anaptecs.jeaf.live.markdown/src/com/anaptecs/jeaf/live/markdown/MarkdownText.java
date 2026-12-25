@@ -29,9 +29,11 @@ import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.custom.TextChangeListener;
 import org.eclipse.swt.custom.TextChangedEvent;
 import org.eclipse.swt.custom.TextChangingEvent;
+import org.eclipse.swt.custom.VerifyKeyListener;
 import org.eclipse.swt.dnd.Clipboard;
 import org.eclipse.swt.dnd.TextTransfer;
 import org.eclipse.swt.dnd.Transfer;
+import org.eclipse.swt.events.VerifyEvent;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Caret;
@@ -79,6 +81,11 @@ public final class MarkdownText extends StyledText {
    */
   private final boolean compact;
 
+  /**
+   * Indent of the text in em.
+   */
+  private final int indent;
+
   private final Caret defaultCaret;
 
   private final List<Runnable> modeListeners = new ArrayList<>();
@@ -102,6 +109,8 @@ public final class MarkdownText extends StyledText {
   private boolean htmlSupported = true;
 
   private boolean undoSupported = true;
+
+  private final VerifyKeyListener keyListener = this::handleKey;
 
   private int availableWidth;
 
@@ -146,15 +155,16 @@ public final class MarkdownText extends StyledText {
 
   /**
    * @param style Styles of {@link StyledText}. Without {@link SWT#V_SCROLL}, the text has no margin, so that it can be used
-   * as part of other controls.
+   * as part of other controls. With {@link SWT#BORDER}, the margin is as small as in an input field.
    */
   public MarkdownText( Composite parent, int style, MarkdownMode mode ) {
     super(parent, style | SWT.WRAP);
     this.mode = mode;
     compact = (style & SWT.V_SCROLL) == 0;
+    indent = compact || (style & SWT.BORDER) != 0 ? 0 : 2;
     defaultCaret = getCaret();
     pictures = new Pictures(getDisplay(), this::pictureLoaded);
-    formatter = new LineFormatter(this, pictures, compact ? 0 : 2);
+    formatter = new LineFormatter(this, pictures, indent);
     createTheme();
     availableWidth = PREFERRED_WIDTH * theme.getEm();
     applyMode();
@@ -479,6 +489,19 @@ public final class MarkdownText extends StyledText {
     }
   }
 
+  /**
+   * @return <code>false</code> if there is no change that can be taken back with {@link #undo()}.
+   */
+  public boolean canUndo( ) {
+    checkWidget();
+    return mode != MarkdownMode.DISPLAY && history.canUndo();
+  }
+
+  public boolean canRedo( ) {
+    checkWidget();
+    return mode != MarkdownMode.DISPLAY && history.canRedo();
+  }
+
   private void replaceSourceAsEdit( int start, int end, String text, int caret ) {
     remember(start, end, text);
     replaceSource(start, end, text, caret, caret);
@@ -677,11 +700,11 @@ public final class MarkdownText extends StyledText {
   private void createTheme( ) {
     theme = new MarkdownTheme(this);
     setFont(theme.getFont(0));
-    int margin = compact ? 0 : theme.getEm();
+    int margin = compact ? 0 : indent == 0 ? theme.getEm() / 3 : theme.getEm();
     setMargins(margin, margin, margin, margin);
     // Lines are only changed if they differ from this value
-    setIndent(2 * margin);
-    setWrapIndent(2 * margin);
+    setIndent(indent * theme.getEm());
+    setWrapIndent(indent * theme.getEm());
   }
 
   private void updateTheme( ) {
@@ -773,20 +796,41 @@ public final class MarkdownText extends StyledText {
   // Keys
 
   private void addKeyListeners( ) {
-    addVerifyKeyListener(event -> {
-      if ((event.stateMask & SWT.MOD1) != 0 && Character.toLowerCase(event.keyCode) == 'z') {
-        event.doit = false;
-        if ((event.stateMask & SWT.SHIFT) != 0) {
-          redo();
-        }
-        else {
-          undo();
-        }
-      }
-      else if (event.character == SWT.CR && event.stateMask == 0 && event.doit && continueList()) {
+    super.addVerifyKeyListener(keyListener);
+    addListener(SWT.Traverse, event -> {
+      // Shift + Enter is a line break and must not press the default button of a dialog
+      if (event.detail == SWT.TRAVERSE_RETURN && getEditable()) {
         event.doit = false;
       }
     });
+  }
+
+  /**
+   * @param listener Is called before the keys are handled by this class, so that it can use them for something else.
+   */
+  @Override
+  public void addVerifyKeyListener( VerifyKeyListener listener ) {
+    super.removeVerifyKeyListener(keyListener);
+    super.addVerifyKeyListener(listener);
+    super.addVerifyKeyListener(keyListener);
+  }
+
+  private void handleKey( VerifyEvent event ) {
+    if (!event.doit) {
+      return;
+    }
+    if ((event.stateMask & SWT.MOD1) != 0 && Character.toLowerCase(event.keyCode) == 'z') {
+      event.doit = false;
+      if ((event.stateMask & SWT.SHIFT) != 0) {
+        redo();
+      }
+      else {
+        undo();
+      }
+    }
+    else if (event.character == SWT.CR && event.stateMask == 0 && continueList()) {
+      event.doit = false;
+    }
   }
 
   @Override

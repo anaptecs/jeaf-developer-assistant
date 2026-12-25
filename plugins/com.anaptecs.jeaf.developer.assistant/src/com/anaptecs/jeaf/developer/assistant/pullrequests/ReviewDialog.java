@@ -13,7 +13,10 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Shell;
-import org.eclipse.swt.widgets.Text;
+
+import com.anaptecs.jeaf.developer.assistant.markdown.MarkdownContextMenu;
+import com.anaptecs.jeaf.live.markdown.MarkdownMode;
+import com.anaptecs.jeaf.live.markdown.MarkdownText;
 
 /**
  * Asks for the result of a review and a comment.
@@ -31,7 +34,7 @@ final class ReviewDialog extends TitleAreaDialog {
 
   private final PeopleSearch peopleSearch;
 
-  private Text commentText;
+  private MarkdownText commentText;
 
   private String comment;
 
@@ -89,9 +92,12 @@ final class ReviewDialog extends TitleAreaDialog {
     GridDataFactory.fillDefaults().grab(true, true).applyTo(content);
     GridLayoutFactory.swtDefaults().margins(margin, margin).applyTo(content);
     new Label(content, SWT.NONE).setText("Comment:");
-    commentText = new Text(content, SWT.MULTI | SWT.BORDER | SWT.V_SCROLL | SWT.WRAP);
-    commentText.setText(comment.replace("\n", commentText.getLineDelimiter()));
-    commentText.addModifyListener(event -> validate());
+    commentText = new MarkdownText(content, SWT.BORDER | SWT.V_SCROLL, MarkdownMode.LIVE);
+    // Bitbucket shows HTML as text
+    commentText.setHtmlSupported(pullRequest.repository().serverType() == ServerType.GITHUB);
+    commentText.setMarkdown(comment);
+    commentText.addMarkdownListener(( offset, length, inserted ) -> validate());
+    MarkdownContextMenu.install(commentText);
     MentionPopup.install(commentText, peopleSearch);
     GridDataFactory.fillDefaults().grab(true, true)
         .hint(convertWidthInCharsToPixels(COMMENT_CHARACTERS), convertHeightInCharsToPixels(COMMENT_LINES))
@@ -130,7 +136,7 @@ final class ReviewDialog extends TitleAreaDialog {
       case REQUEST_CHANGES -> pullRequest.repository().serverType() == ServerType.GITHUB;
       default -> false;
     };
-    boolean complete = !commentRequired || !commentText.getText().isBlank();
+    boolean complete = !commentRequired || !commentText.getMarkdown().isBlank();
     getButton(IDialogConstants.OK_ID).setEnabled(complete);
     setMessage(!complete ? "Enter a comment for the author."
         : details.reviewStarted() ? "Your collected comments (" + details.drafts() + ") are sent as well."
@@ -145,7 +151,7 @@ final class ReviewDialog extends TitleAreaDialog {
 
   @Override
   protected void okPressed( ) {
-    comment = commentText.getText().replace(commentText.getLineDelimiter(), "\n").strip();
+    comment = commentText.getMarkdown().strip();
     super.okPressed();
   }
 }

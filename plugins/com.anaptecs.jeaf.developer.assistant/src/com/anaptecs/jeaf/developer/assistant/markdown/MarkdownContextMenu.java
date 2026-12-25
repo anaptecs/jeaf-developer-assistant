@@ -1,6 +1,7 @@
 package com.anaptecs.jeaf.developer.assistant.markdown;
 
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.IAction;
@@ -17,9 +18,9 @@ import com.anaptecs.jeaf.live.markdown.MarkdownText;
 import com.anaptecs.jeaf.live.markdown.ToggleSourceAction;
 
 /**
- * Context menu of the editor.
+ * Context menu of Markdown texts that can be edited.
  */
-final class MarkdownContextMenu {
+public final class MarkdownContextMenu {
   private final MarkdownText text;
 
   private final Consumer<String> linkOpener;
@@ -29,7 +30,22 @@ final class MarkdownContextMenu {
    */
   private String link;
 
-  MarkdownContextMenu( MarkdownText text, Consumer<String> linkOpener, IAction undo, IAction redo, IAction find ) {
+  /**
+   * Adds the menu to a text that undoes its changes itself, for example in a dialog.
+   */
+  public static void install( MarkdownText text ) {
+    new MarkdownContextMenu(text, text::openWebPage,
+        ( ) -> create("&Undo", IWorkbenchCommandConstants.EDIT_UNDO, ISharedImages.IMG_TOOL_UNDO, text.canUndo(), text::undo),
+        ( ) -> create("&Redo", IWorkbenchCommandConstants.EDIT_REDO, ISharedImages.IMG_TOOL_REDO, text.canRedo(), text::redo),
+        null);
+  }
+
+  /**
+   * @param undo Is called whenever the menu is opened, same for redo.
+   * @param find <code>null</code> if the text can't be searched.
+   */
+  MarkdownContextMenu( MarkdownText text, Consumer<String> linkOpener, Supplier<IAction> undo, Supplier<IAction> redo,
+      IAction find ) {
     this.text = text;
     this.linkOpener = linkOpener;
     IAction toggleSource = new ToggleSourceAction(text);
@@ -44,8 +60,8 @@ final class MarkdownContextMenu {
       }
       boolean editable = text.getEditable();
       boolean selected = text.getSelectionCount() > 0;
-      manager.add(undo);
-      manager.add(redo);
+      manager.add(undo.get());
+      manager.add(redo.get());
       manager.add(new Separator());
       manager.add(create("Cu&t", IWorkbenchCommandConstants.EDIT_CUT, ISharedImages.IMG_TOOL_CUT, selected && editable,
           text::cut));
@@ -53,8 +69,10 @@ final class MarkdownContextMenu {
       manager.add(create("&Paste", IWorkbenchCommandConstants.EDIT_PASTE, ISharedImages.IMG_TOOL_PASTE, editable, text::paste));
       manager.add(create("Select &All", IWorkbenchCommandConstants.EDIT_SELECT_ALL, null, true, text::selectAll));
       manager.add(new Separator());
-      manager.add(find);
-      manager.add(new Separator());
+      if (find != null) {
+        manager.add(find);
+        manager.add(new Separator());
+      }
       manager.add(toggleSource);
     });
     text.addListener(SWT.MenuDetect, this::findLink);

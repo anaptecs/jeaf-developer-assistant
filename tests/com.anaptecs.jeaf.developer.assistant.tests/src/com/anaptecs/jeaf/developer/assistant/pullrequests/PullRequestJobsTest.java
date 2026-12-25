@@ -47,6 +47,7 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.browser.Browser;
 import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.CTabItem;
+import org.eclipse.swt.custom.ST;
 import org.eclipse.swt.graphics.FontData;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.layout.FillLayout;
@@ -86,6 +87,7 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.BranchDel
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeMethod;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeRequest;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MessageType;
+import com.anaptecs.jeaf.live.markdown.MarkdownText;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -501,7 +503,7 @@ class PullRequestJobsTest {
         assertEquals(List.of(), enabledActions(tabs));
       }, ( ) -> {
         Shell dialog = reviewDialog();
-        find(dialog, Text.class, Text::getEditable).setText("Nice");
+        find(dialog, MarkdownText.class, MarkdownText::getEditable).replaceMarkdown(0, 0, "Nice");
         choose(dialog, "Approve");
         press(dialog, "Submit Review");
       });
@@ -880,7 +882,7 @@ class PullRequestJobsTest {
         dialog[0].open();
       });
       try {
-        Text comment = getInUI(( ) -> find(dialog[0].getShell(), Text.class, Text::getEditable));
+        MarkdownText comment = getInUI(( ) -> find(dialog[0].getShell(), MarkdownText.class, MarkdownText::getEditable));
 
         // Only the people of the pull request
         write(comment, "Hello @");
@@ -894,8 +896,17 @@ class PullRequestJobsTest {
         ui(( ) -> {
           assertFalse(press(comment, SWT.ARROW_DOWN));
           assertFalse(press(comment, SWT.CR));
-          assertEquals("Hello @berta ", comment.getText());
+          assertEquals("Hello @berta ", comment.getMarkdown());
+          assertEquals(13, comment.getMarkdownSelection().x);
           assertEquals(List.of(), proposals(comment));
+        });
+
+        // Formatted text before the name, and Enter doesn't continue the list
+        write(comment, "- **Hello** @be");
+        waitFor(( ) -> !proposals(comment).isEmpty(), "People are not shown");
+        ui(( ) -> {
+          assertFalse(press(comment, SWT.CR));
+          assertEquals("- **Hello** @ben ", comment.getMarkdown());
         });
 
         write(comment, "@be");
@@ -926,25 +937,26 @@ class PullRequestJobsTest {
     }
   }
 
-  private static void write( Text field, String text ) {
+  private static void write( MarkdownText field, String text ) {
     ui(( ) -> {
-      field.setText(text);
-      field.setSelection(text.length());
+      field.replaceMarkdown(0, field.getMarkdown().length(), text);
+      field.setMarkdownSelection(text.length(), 0);
     });
   }
 
   /**
    * @return <code>true</code> if the key is processed by the text field.
    */
-  private static boolean press( Text field, int key ) {
+  private static boolean press( MarkdownText field, int key ) {
     Event event = new Event();
     event.keyCode = key;
+    event.character = key == SWT.CR ? SWT.CR : 0;
     event.doit = true;
-    field.notifyListeners(SWT.KeyDown, event);
+    field.notifyListeners(ST.VerifyKey, event);
     return event.doit;
   }
 
-  private static List<String> proposals( Text field ) {
+  private static List<String> proposals( MarkdownText field ) {
     return Stream.of(field.getShell().getShells()).map(popup -> find(popup, Table.class, table -> true))
         .flatMap(table -> Stream.of(table.getItems())).map(TableItem::getText).toList();
   }
@@ -1016,12 +1028,12 @@ class PullRequestJobsTest {
       IEditorPart editor = waitForEditor();
       CTabFolder tabs = tabs(editor);
       UI.runWithDialog(( ) -> click(tabs, "Submit Review"), ( ) -> {
-        find(reviewDialog(), Text.class, Text::getEditable).setText("Why?");
+        find(reviewDialog(), MarkdownText.class, MarkdownText::getEditable).replaceMarkdown(0, 0, "**Why?**");
         press(reviewDialog(), "Submit Review");
       });
       waitFor(( ) -> enabledActions(tabs).contains("Refresh"), "Review was not finished");
       UI.runWithDialog(( ) -> click(tabs, "Submit Review"), ( ) -> {
-        assertEquals("Why?", find(reviewDialog(), Text.class, Text::getEditable).getText());
+        assertEquals("**Why?**", find(reviewDialog(), MarkdownText.class, MarkdownText::getEditable).getMarkdown());
         press(reviewDialog(), IDialogConstants.CANCEL_LABEL);
       });
       close(editor);
@@ -1043,8 +1055,7 @@ class PullRequestJobsTest {
       assertTrue(submit.getEnabled());
       choose(shell, "Request changes");
       assertFalse(submit.getEnabled());
-      Text comment = find(shell, Text.class, Text::getEditable);
-      comment.setText(" Too long" + comment.getLineDelimiter() + "Split it" + comment.getLineDelimiter());
+      find(shell, MarkdownText.class, MarkdownText::getEditable).replaceMarkdown(0, 0, " Too long\nSplit it\n");
       assertTrue(submit.getEnabled());
       press(shell, "Submit Review");
       assertEquals(ReviewAction.REQUEST_CHANGES, dialog.getAction());

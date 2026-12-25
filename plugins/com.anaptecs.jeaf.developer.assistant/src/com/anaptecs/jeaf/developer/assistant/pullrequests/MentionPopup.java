@@ -13,15 +13,16 @@ import org.eclipse.jface.viewers.LabelProvider;
 import org.eclipse.jface.viewers.StyledString;
 import org.eclipse.jface.viewers.TableViewer;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.events.VerifyEvent;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.FillLayout;
-import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Listener;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.swt.widgets.Table;
 import org.eclipse.swt.widgets.TableItem;
-import org.eclipse.swt.widgets.Text;
+
+import com.anaptecs.jeaf.live.markdown.MarkdownText;
 
 /**
  * Proposes users after an @ in a text field. Same behavior as in diff.js.
@@ -32,7 +33,7 @@ final class MentionPopup {
 
   private static final int MAX_LINES = 12;
 
-  private final Text text;
+  private final MarkdownText text;
 
   private final PeopleSearch search;
 
@@ -46,7 +47,7 @@ final class MentionPopup {
   private List<Person> people = List.of();
 
   /**
-   * Position behind the @ or -1 if no mention is typed.
+   * Position behind the @ in the Markdown or -1 if no mention is typed.
    */
   private int start = -1;
 
@@ -57,16 +58,16 @@ final class MentionPopup {
    */
   private boolean updating;
 
-  private MentionPopup( Text text, PeopleSearch search ) {
+  private MentionPopup( MarkdownText text, PeopleSearch search ) {
     this.text = text;
     this.search = search;
   }
 
-  static void install( Text text, PeopleSearch search ) {
+  static void install( MarkdownText text, PeopleSearch search ) {
     MentionPopup mention = new MentionPopup(text, search);
     // The caret is moved after the text was changed
-    text.addListener(SWT.Modify, event -> mention.updateLater());
-    text.addListener(SWT.KeyDown, mention::handleKey);
+    text.addMarkdownListener(( offset, length, inserted ) -> mention.updateLater());
+    text.addVerifyKeyListener(mention::handleKey);
     // Keys like Escape would close the dialog, instead they are sent to the listener for keys
     text.addListener(SWT.Traverse, event -> event.doit &= mention.popup == null);
     text.addListener(SWT.MouseDown, event -> mention.close());
@@ -91,8 +92,8 @@ final class MentionPopup {
   }
 
   private void update( ) {
-    int caret = text.getSelection().x;
-    Matcher matcher = MENTION.matcher(text.getText().substring(0, caret));
+    int caret = text.getMarkdownSelection().x;
+    Matcher matcher = MENTION.matcher(text.getMarkdown().substring(0, caret));
     if (!matcher.find()) {
       close();
       return;
@@ -126,8 +127,8 @@ final class MentionPopup {
     popup = new Shell(text.getShell(), SWT.NO_TRIM | SWT.ON_TOP | SWT.NO_FOCUS | SWT.BORDER);
     popup.setLayout(new FillLayout());
     // Below the @ also if more letters are typed
-    Point caret = text.toDisplay(text.getCaretLocation());
-    popup.setLocation(caret.x, caret.y + text.getLineHeight());
+    Point caret = getCaretLocation();
+    popup.setLocation(caret.x, caret.y + getLineHeight());
     viewer = new TableViewer(popup, SWT.SINGLE | SWT.V_SCROLL | SWT.NO_FOCUS);
     viewer.setContentProvider(ArrayContentProvider.getInstance());
     viewer.setLabelProvider(new DelegatingStyledCellLabelProvider(new PersonLabelProvider()));
@@ -157,11 +158,22 @@ final class MentionPopup {
     Point size = popup.computeSize(SWT.DEFAULT, table.getItemHeight() * Math.min(lines, MAX_LINES));
     Rectangle screen = text.getMonitor().getClientArea();
     Point location = popup.getLocation();
-    int top = text.toDisplay(text.getCaretLocation()).y;
+    int top = getCaretLocation().y;
+    int bottom = top + getLineHeight();
     popup.setBounds(Math.max(screen.x, Math.min(location.x, screen.x + screen.width - size.x)),
         // Above the line if there is not enough space
-        top + text.getLineHeight() + size.y > screen.y + screen.height ? top - size.y : top + text.getLineHeight(), size.x,
-        size.y);
+        bottom + size.y > screen.y + screen.height ? top - size.y : bottom, size.x, size.y);
+  }
+
+  /**
+   * @return Position on the screen.
+   */
+  private Point getCaretLocation( ) {
+    return text.toDisplay(text.getLocationAtOffset(text.getCaretOffset()));
+  }
+
+  private int getLineHeight( ) {
+    return text.getLineHeight(text.getCaretOffset());
   }
 
   private Person selectedPerson( ) {
@@ -179,7 +191,7 @@ final class MentionPopup {
     }
   }
 
-  private void handleKey( Event event ) {
+  private void handleKey( VerifyEvent event ) {
     if (popup == null) {
       return;
     }
@@ -209,10 +221,11 @@ final class MentionPopup {
 
   private void insert( Person person ) {
     int from = start;
-    int to = start + query.length();
+    int length = query.length();
     close();
-    text.setSelection(from, to);
-    text.insert(person.login() + " ");
+    String login = person.login() + " ";
+    text.replaceMarkdown(from, length, login);
+    text.setMarkdownSelection(from + login.length(), 0);
     text.setFocus();
   }
 
