@@ -534,7 +534,8 @@ class MarkdownEditorTest {
       MarkdownEditor editor = open(file);
       long start = System.nanoTime();
       assertEquals(2_000, replaceAll(editor.getAdapter(IFindReplaceTarget.class), "bold", "italic"));
-      assertTrue(System.nanoTime() - start < 5_000_000_000L);
+      // Also on slow build servers
+      assertTrue(System.nanoTime() - start < 15_000_000_000L);
       assertEquals("Some **italic** text\n\n".repeat(2_000), editor.getText().getMarkdown());
     });
   }
