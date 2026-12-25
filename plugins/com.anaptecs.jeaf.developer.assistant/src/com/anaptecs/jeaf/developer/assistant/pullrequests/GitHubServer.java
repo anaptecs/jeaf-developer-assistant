@@ -31,6 +31,7 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Anc
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Check;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CheckState;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Comment;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CommentKind;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CommentThread;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Commit;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.MergeState;
@@ -98,15 +99,16 @@ final class GitHubServer implements PullRequestServer {
         repository(owner: $owner, name: $name) {
           viewerDefaultMergeMethod mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge
           pullRequest(number: $number) {
-            bodyHTML state mergeable mergeStateStatus headRefOid baseRef { target { oid } }
+            body bodyHTML state mergeable mergeStateStatus headRefOid baseRef { target { oid } }
             headRepository { viewerPermission }
             mergeHeadline: viewerMergeHeadlineText(mergeType: MERGE) mergeBody: viewerMergeBodyText(mergeType: MERGE)
             squashHeadline: viewerMergeHeadlineText(mergeType: SQUASH) squashBody: viewerMergeBodyText(mergeType: SQUASH)
             reviewRequests(first: 100) { nodes { requestedReviewer {
               ... on User { login } ... on Bot { login } ... on Mannequin { login } } } }
             latestOpinionatedReviews(first: 100) { nodes { state author { login } } }
-            reviews(last: 100) { totalCount nodes { state bodyHTML createdAt author { login } } }
-            comments(last: 100) { totalCount nodes { bodyHTML createdAt author { login } } }
+            reviews(last: 100) { totalCount nodes { id state body bodyHTML createdAt viewerDidAuthor
+              author { login } } }
+            comments(last: 100) { totalCount nodes { id body bodyHTML createdAt viewerDidAuthor author { login } } }
             pendingReviews: reviews(states: PENDING, first: 1) { nodes { id } }
             reviewThreads(last: 100) { totalCount nodes { id isResolved isOutdated path line startLine originalLine
               originalStartLine diffSide startDiffSide
@@ -352,7 +354,7 @@ final class GitHubServer implements PullRequestServer {
     List<Reviewer> reviewers = toReviewers(details, pullRequest.author(), problems);
     List<CommentThread> threads = toThreads(details, problems);
     return new PullRequestDetails(
-        JsonClient.text(details, "bodyHTML"), JsonClient.text(details, "headRefOid"), targetCommit(details), reviewers,
+        toText(details), JsonClient.text(details, "headRefOid"), targetCommit(details), reviewers,
         toMyReview(response),
         isStateUnknown(details) ? new Mergeability(MergeState.CHECKING, List.of()) : toMergeability(details),
         toMergeOptions(repository, details, pullRequest.fromFork()), checks, Map.of(),
@@ -466,20 +468,33 @@ final class GitHubServer implements PullRequestServer {
   }
 
   @Override
-  public void editComment( PullRequest pullRequest, String commentID, String text, ServerLogin login )
+  public void editComment( PullRequest pullRequest, CommentKind kind, String commentID, String text, ServerLogin login )
     throws IOException, InterruptedException {
     JsonObject input = new JsonObject();
-    input.addProperty("pullRequestReviewCommentId", commentID);
+    input.addProperty(switch (kind) {
+      case GENERAL -> "id";
+      case REVIEW -> "pullRequestReviewId";
+      case LINE -> "pullRequestReviewCommentId";
+    }, commentID);
     input.addProperty("body", text);
-    mutate("updatePullRequestReviewComment", "UpdatePullRequestReviewCommentInput", input, login);
+    switch (kind) {
+      case GENERAL -> mutate("updateIssueComment", "UpdateIssueCommentInput", input, login);
+      case REVIEW -> mutate("updatePullRequestReview", "UpdatePullRequestReviewInput", input, login);
+      case LINE -> mutate("updatePullRequestReviewComment", "UpdatePullRequestReviewCommentInput", input, login);
+    }
   }
 
   @Override
-  public void deleteComment( PullRequest pullRequest, String commentID, ServerLogin login )
+  public void deleteComment( PullRequest pullRequest, CommentKind kind, String commentID, ServerLogin login )
     throws IOException, InterruptedException {
     JsonObject input = new JsonObject();
     input.addProperty("id", commentID);
-    mutate("deletePullRequestReviewComment", "DeletePullRequestReviewCommentInput", input, login);
+    switch (kind) {
+      case GENERAL -> mutate("deleteIssueComment", "DeleteIssueCommentInput", input, login);
+      case LINE -> mutate("deletePullRequestReviewComment", "DeletePullRequestReviewCommentInput", input, login);
+      // Is not offered to the user
+      case REVIEW -> throw new IllegalArgumentException(kind.name());
+    }
   }
 
   @Override
@@ -832,14 +847,15 @@ final class GitHubServer implements PullRequestServer {
   private static List<CommentThread> toThreads( JsonObject details, Set<String> problems ) {
     List<CommentThread> threads = new ArrayList<>();
     nodes(details, "comments", problems)
-        .forEach(comment -> threads.add(new CommentThread("", null, false, List.of(toComment(comment)))));
+        .forEach(comment -> threads.add(new CommentThread("", null, false, List.of(toComment(comment, CommentKind.GENERAL)))));
     for (JsonObject review : nodes(details, "reviews", problems)) {
-      if (!JsonClient.text(review, "bodyHTML").isEmpty()) {
-        threads.add(new CommentThread("", null, false, List.of(toComment(review))));
+      if (!JsonClient.text(review, "body").isEmpty()) {
+        threads.add(new CommentThread("", null, false, List.of(toComment(review, CommentKind.REVIEW))));
       }
     }
     for (JsonObject thread : nodes(details, "reviewThreads", problems)) {
-      List<Comment> comments = nodes(thread, "comments", problems).stream().map(GitHubServer::toComment).toList();
+      List<Comment> comments = nodes(thread, "comments", problems).stream()
+          .map(comment -> toComment(comment, CommentKind.LINE)).toList();
       if (!comments.isEmpty()) {
         threads.add(new CommentThread(JsonClient.text(thread, "id"), toAnchor(thread),
             thread.get("isResolved").getAsBoolean(), comments));
@@ -849,10 +865,14 @@ final class GitHubServer implements PullRequestServer {
     return threads;
   }
 
-  private static Comment toComment( JsonObject comment ) {
-    return new Comment(JsonClient.text(comment, "id"), login(comment), isTrue(comment, "viewerDidAuthor"),
+  private static Comment toComment( JsonObject comment, CommentKind kind ) {
+    return new Comment(JsonClient.text(comment, "id"), kind, login(comment), isTrue(comment, "viewerDidAuthor"),
         "PENDING".equals(JsonClient.text(comment, "state")), Instant.parse(comment.get("createdAt").getAsString()),
-        JsonClient.text(comment, "bodyHTML"), JsonClient.text(comment, "body"));
+        toText(comment));
+  }
+
+  private static RichText toText( JsonObject object ) {
+    return new RichText(JsonClient.text(object, "body"), JsonClient.text(object, "bodyHTML"));
   }
 
   private static Anchor toAnchor( JsonObject thread ) {

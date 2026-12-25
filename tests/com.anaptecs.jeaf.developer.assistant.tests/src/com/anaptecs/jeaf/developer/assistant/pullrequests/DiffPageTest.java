@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Anchor;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Comment;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CommentKind;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CommentThread;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Side;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestPage.Theme;
@@ -37,13 +38,19 @@ class DiffPageTest {
     assertTrue(html.contains("<script nonce=\"secret\">"));
 
     CommentThread thread = new CommentThread(TAG, new Anchor(file.path(), Side.NEW, 1, Side.NEW, 1, false), false,
-        List.of(new Comment(TAG, TAG, true, false, Instant.EPOCH, "<p>Comment</p>", TAG)));
+        List.of(new Comment(TAG, CommentKind.LINE, TAG, true, false, Instant.EPOCH, new RichText(TAG, "<p>Comment</p>"))));
     JsonObject state = DiffPage.createState(file, diff, List.of(thread), true, true, "");
     String comment = state.getAsJsonArray("threads").get(0).getAsJsonObject().get("html").getAsString();
     assertFalse(comment.contains("<x"), comment);
     assertTrue(comment.contains("<p>Comment</p>"));
     // Text for the editor
     assertEquals(TAG, state.getAsJsonObject("sources").get(TAG).getAsString());
+  }
+
+  @Test
+  void linksAreNotOpenedInNewWindows( ) {
+    assertEquals("<a rel=\"x\" href=\"https://a.org\">A</a> <code>target=\"_blank\"</code>", PullRequestPage.withoutTargets(
+        "<a target=\"_blank\" rel=\"x\" href=\"https://a.org\">A</a> <code>target=\"_blank\"</code>"));
   }
 
   @Test
@@ -103,7 +110,7 @@ class DiffPageTest {
   private static CommentThread thread( String id, String path, Side side, int startLine, int line, boolean outdated,
       boolean resolved ) {
     return new CommentThread(id, new Anchor(path, side, startLine, side, line, outdated), resolved,
-        List.of(new Comment("c", "jane", false, false, Instant.EPOCH, "<p>Text</p>", "Text")));
+        List.of(new Comment("c", CommentKind.LINE, "jane", false, false, Instant.EPOCH, new RichText("Text", "<p>Text</p>"))));
   }
 
   private static ChangedFile file( String previousPath, String path ) {

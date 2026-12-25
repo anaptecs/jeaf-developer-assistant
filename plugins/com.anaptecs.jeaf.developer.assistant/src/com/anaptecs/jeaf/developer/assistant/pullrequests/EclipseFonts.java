@@ -1,5 +1,6 @@
 package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
+import org.eclipse.core.runtime.Platform;
 import org.eclipse.jface.resource.FontRegistry;
 import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.jface.util.IPropertyChangeListener;
@@ -20,6 +21,14 @@ final class EclipseFonts {
   }
 
   private EclipseFonts( ) {
+  }
+
+  /**
+   * @return Size of the dialog font in pixels, unit for lengths that depend on it.
+   */
+  static double getSize( ) {
+    // A point is one pixel on macOS
+    return JFaceResources.getDialogFont().getFontData()[0].getHeight() * (Platform.OS.isMac() ? 1 : 4.0 / 3);
   }
 
   /**

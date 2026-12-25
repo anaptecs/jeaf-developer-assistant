@@ -7,6 +7,7 @@ import java.util.function.Consumer;
 
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeRequest;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Check;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CommentKind;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Mergeability;
 
 /**
@@ -51,10 +52,10 @@ interface PullRequestServer {
   void reply( PullRequest pullRequest, String threadID, String text, boolean draft, ServerLogin login )
     throws IOException, InterruptedException;
 
-  void editComment( PullRequest pullRequest, String commentID, String text, ServerLogin login )
+  void editComment( PullRequest pullRequest, CommentKind kind, String commentID, String text, ServerLogin login )
     throws IOException, InterruptedException;
 
-  void deleteComment( PullRequest pullRequest, String commentID, ServerLogin login )
+  void deleteComment( PullRequest pullRequest, CommentKind kind, String commentID, ServerLogin login )
     throws IOException, InterruptedException;
 
   /**

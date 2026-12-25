@@ -32,6 +32,7 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Anc
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Check;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CheckState;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Comment;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CommentKind;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CommentThread;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Commit;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.MergeState;
@@ -227,7 +228,7 @@ final class BitbucketServer implements PullRequestServer {
       boolean reviewStarted =
           allThreads.stream().flatMap(thread -> thread.comments().stream()).anyMatch(Comment::draft);
       return new PullRequestDetails(
-          Markdown.toHtml(JsonClient.text(details, "description")), lastCommit,
+          toText(JsonClient.text(details, "description")), lastCommit,
           lastCommit(details, "toRef"), toReviewers(details),
           toMyReview(details, login), new Mergeability(mergeState, List.of()),
           get(mergeOptions, null, "Merge options", problems),
@@ -336,7 +337,7 @@ final class BitbucketServer implements PullRequestServer {
   }
 
   @Override
-  public void editComment( PullRequest pullRequest, String commentID, String text, ServerLogin login )
+  public void editComment( PullRequest pullRequest, CommentKind kind, String commentID, String text, ServerLogin login )
     throws IOException, InterruptedException {
     URI uri = commentURI(pullRequest, commentID);
     JsonObject change = new JsonObject();
@@ -346,7 +347,7 @@ final class BitbucketServer implements PullRequestServer {
   }
 
   @Override
-  public void deleteComment( PullRequest pullRequest, String commentID, ServerLogin login )
+  public void deleteComment( PullRequest pullRequest, CommentKind kind, String commentID, ServerLogin login )
     throws IOException, InterruptedException {
     URI uri = commentURI(pullRequest, commentID);
     int version = client.get(uri, login.asBasic()).get("version").getAsInt();
@@ -706,13 +707,16 @@ final class BitbucketServer implements PullRequestServer {
 
   private static void addComments( JsonObject comment, List<Comment> comments, Set<Long> known, ServerLogin login ) {
     if (known.add(comment.get("id").getAsLong())) {
-      String text = JsonClient.text(comment, "text");
       JsonObject author = comment.getAsJsonObject("author");
-      comments.add(new Comment(JsonClient.text(comment, "id"), displayName(author), isUser(author, login),
+      comments.add(new Comment(JsonClient.text(comment, "id"), CommentKind.GENERAL, displayName(author), isUser(author, login),
           "PENDING".equals(JsonClient.text(comment, "state")),
-          Instant.ofEpochMilli(comment.get("createdDate").getAsLong()), Markdown.toHtml(text), text));
+          Instant.ofEpochMilli(comment.get("createdDate").getAsLong()), toText(JsonClient.text(comment, "text"))));
       objects(comment, "comments").forEach(reply -> addComments(reply, comments, known, login));
     }
+  }
+
+  private static RichText toText( String markdown ) {
+    return new RichText(markdown, Markdown.toHtml(markdown));
   }
 
   private static Anchor toAnchor( JsonObject anchor ) {

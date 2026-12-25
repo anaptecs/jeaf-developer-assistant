@@ -49,6 +49,7 @@ import org.eclipse.ui.ISharedImages;
 import org.eclipse.ui.PlatformUI;
 
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Anchor;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CommentKind;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CommentThread;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Side;
 import com.google.gson.Gson;
@@ -561,10 +562,10 @@ final class PullRequestChanges extends Composite {
       case "reply" -> submit(message, "Commenting on", !draft,
           ( server, login ) -> server.reply(pullRequest, thread, text, draft, login));
       case "edit" -> submit(message, "Changing comment of", false,
-          ( server, login ) -> server.editComment(pullRequest, comment, text, login));
+          ( server, login ) -> server.editComment(pullRequest, CommentKind.LINE, comment, text, login));
       case "delete" -> {
         if (MessageDialog.openConfirm(getShell(), "Delete Comment", "Do you want to delete this comment?")) {
-          change("Deleting comment of", ( server, login ) -> server.deleteComment(pullRequest, comment, login), true);
+          change("Deleting comment of", ( server, login ) -> server.deleteComment(pullRequest, CommentKind.LINE, comment, login), true);
         }
       }
       case "resolve" -> {
