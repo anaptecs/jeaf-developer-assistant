@@ -200,6 +200,7 @@ public final class MarkdownText extends StyledText {
    */
   public void setMarkdown( String text ) {
     checkWidget();
+    endComposition();
     source.setText(withUnixLineBreaks(text));
     history.clear();
     newText = true;
@@ -228,6 +229,7 @@ public final class MarkdownText extends StyledText {
    */
   public void replaceMarkdown( int offset, int length, String text ) {
     checkWidget();
+    endComposition();
     String inserted = withUnixLineBreaks(text);
     int[] cursors = getSourceCursors();
     for (int i = 0; i < cursors.length; i++) {
@@ -262,6 +264,7 @@ public final class MarkdownText extends StyledText {
 
   public void setMode( MarkdownMode newMode ) {
     checkWidget();
+    endComposition();
     mode = newMode;
     openSections = new HashSet<>(markdown.initiallyOpenSections());
     applyMode();
@@ -394,6 +397,10 @@ public final class MarkdownText extends StyledText {
       refresh(false);
     });
     addCaretListener(event -> refresh(false));
+    addListener(SWT.FocusOut, event -> {
+      endComposition();
+      refresh(false);
+    });
   }
 
   private void textChanging( TextChangingEvent event ) {
@@ -432,6 +439,16 @@ public final class MarkdownText extends StyledText {
   }
 
   /**
+   * Accents wait for the next key. They stay in the text as they are if the user does something else.
+   */
+  private void endComposition( ) {
+    if (composing && MacInput.SUPPORTED) {
+      composing = false;
+      MacInput.finish(this);
+    }
+  }
+
+  /**
    * End of a selection. Drawings are always selected with all of their characters.
    */
   private int endToSource( int viewOffset ) {
@@ -446,6 +463,7 @@ public final class MarkdownText extends StyledText {
    */
   public void undo( ) {
     checkWidget();
+    endComposition();
     Edit edit = mode == MarkdownMode.DISPLAY ? null : history.undo();
     if (edit != null) {
       replaceSource(edit.offset(), edit.insertedEnd(), edit.removed(), edit.caret(), edit.caret());
@@ -454,6 +472,7 @@ public final class MarkdownText extends StyledText {
 
   public void redo( ) {
     checkWidget();
+    endComposition();
     Edit edit = mode == MarkdownMode.DISPLAY ? null : history.redo();
     if (edit != null) {
       replaceSource(edit.offset(), edit.removedEnd(), edit.inserted(), edit.insertedEnd(), edit.insertedEnd());
@@ -572,6 +591,10 @@ public final class MarkdownText extends StyledText {
    * @param caret End of the selection with the cursor.
    */
   void setSourceSelection( int anchor, int caret ) {
+    endComposition();
+    if (changed) {
+      parse();
+    }
     goalX = -1;
     update(anchor, caret, false);
   }
@@ -854,6 +877,9 @@ public final class MarkdownText extends StyledText {
   }
 
   private void handleMouse( Event event ) {
+    if (event.widget == this && event.type == SWT.MouseDown) {
+      endComposition();
+    }
     if (event.widget != this || event.button > 1) {
       return;
     }

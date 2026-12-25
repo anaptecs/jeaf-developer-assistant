@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -19,9 +20,13 @@ import org.eclipse.swt.custom.ST;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.FontData;
 import org.eclipse.swt.graphics.Point;
+import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Event;
+import org.eclipse.swt.widgets.IME;
 import org.eclipse.ui.PlatformUI;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 
 class MarkdownTextTest {
   private static final String CHARACTERS = "ab *_`#>-|[]()!\\~<&;\n\n1.";
@@ -200,6 +205,82 @@ class MarkdownTextTest {
       int cell = text.getMarkdown().indexOf("page]");
       assertTrue(text.getSourceCaret() >= cell && text.getSourceCaret() <= cell + 4, "Cursor " + text.getSourceCaret());
       assertTrue(text.getText().contains("| --- |"), "Source of the table is not visible");
+    });
+  }
+
+  /**
+   * Same as typing the key of an accent that waits for the next key.
+   */
+  private static void compose( MarkdownText text, String accent ) throws ReflectiveOperationException {
+    Event event = new Event();
+    event.detail = SWT.COMPOSITION_CHANGED;
+    event.start = text.getCaretOffset();
+    event.end = event.start;
+    event.text = accent;
+    setField(text.getIME(), "startOffset", event.start);
+    setField(text.getIME(), "text", accent);
+    setField(text.getIME(), "caretOffset", accent.length());
+    text.getIME().notifyListeners(SWT.ImeComposition, event);
+  }
+
+  private static void setField( IME ime, String name, Object value ) throws ReflectiveOperationException {
+    Field field = IME.class.getDeclaredField(name);
+    field.setAccessible(true);
+    field.set(ime, value);
+  }
+
+  private static void clickAt( MarkdownText text, int offset ) {
+    Rectangle bounds = text.getTextBounds(offset, offset);
+    for (int type : new int[] { SWT.MouseDown, SWT.MouseUp }) {
+      Event event = new Event();
+      event.button = 1;
+      event.count = 1;
+      event.x = bounds.x + 1;
+      event.y = bounds.y + bounds.height / 2;
+      text.notifyListeners(type, event);
+    }
+  }
+
+  @Test
+  @EnabledOnOs(OS.MAC)
+  void clickEndsUnfinishedAccent( ) {
+    UI.run(MarkdownMode.LIVE, text -> {
+      String start = "Title\n\n| a |\n|---|\n| `b";
+      text.setMarkdown(start + " |\n\nEnd");
+      text.setSourceCaret(start.length());
+      compose(text, "`");
+      assertEquals(start + "` |\n\nEnd", text.getMarkdown());
+      assertTrue(text.getText().contains("---"));
+      clickAt(text, 0);
+      assertEquals(-1, text.getIME().getCompositionOffset());
+      assertFalse(text.getText().contains("---"));
+      text.insert("x");
+      assertEquals("x" + start + "` |\n\nEnd", text.getMarkdown());
+      assertTrue(text.isConsistent());
+    });
+  }
+
+  @Test
+  @EnabledOnOs(OS.MAC)
+  void otherActionsEndUnfinishedAccent( ) {
+    UI.run(MarkdownMode.LIVE, text -> {
+      text.setMarkdown("Some **bold** text");
+      text.setSourceCaret(4);
+      compose(text, "`");
+      text.toggleSource();
+      assertEquals("Some` **bold** text", text.getText());
+      compose(text, "`");
+      text.undo();
+      // Both accents were typed together
+      assertEquals("Some **bold** text", text.getMarkdown());
+      compose(text, "`");
+      text.setMarkdownSelection(0, 4);
+      assertEquals("Some", text.getSelectedMarkdown());
+      text.setSourceCaret(4);
+      compose(text, "`");
+      text.notifyListeners(SWT.FocusOut, new Event());
+      assertEquals(-1, text.getIME().getCompositionOffset());
+      assertTrue(text.isConsistent());
     });
   }
 
