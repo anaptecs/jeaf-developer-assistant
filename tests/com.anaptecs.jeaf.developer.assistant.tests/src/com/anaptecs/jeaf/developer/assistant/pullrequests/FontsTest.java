@@ -29,6 +29,7 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.FakeServer.Response;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.BranchDeletion;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeMethod;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MessageType;
+import com.anaptecs.jeaf.live.markdown.MarkdownText;
 
 /**
  * All texts must have the dialog font of the Eclipse settings.
@@ -132,7 +133,8 @@ class FontsTest {
   private static String text( Control control ) {
     return control instanceof Label label ? label.getText() : control instanceof Button button ? button.getText()
         : control instanceof Link link ? link.getText()
-            : control instanceof Text || control instanceof Combo ? control.getClass().getSimpleName() + " field" : "";
+            : control instanceof Text || control instanceof Combo || control instanceof MarkdownText
+                ? control.getClass().getSimpleName() + " field" : "";
   }
 
   private static Shell shell( ) {

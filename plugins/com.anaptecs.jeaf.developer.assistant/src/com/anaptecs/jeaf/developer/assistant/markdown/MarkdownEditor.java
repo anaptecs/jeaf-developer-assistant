@@ -380,7 +380,7 @@ public final class MarkdownEditor extends EditorPart implements IGotoMarker {
     // Also when the user returns from another application
     text.addListener(SWT.FocusIn, event -> text.getDisplay().asyncExec(this::checkFile));
     createActions();
-    new MarkdownContextMenu(text, links::open, undo, redo, find);
+    new MarkdownContextMenu(text, links::open, ( ) -> undo, ( ) -> redo, find);
   }
 
   private void createActions( ) {
