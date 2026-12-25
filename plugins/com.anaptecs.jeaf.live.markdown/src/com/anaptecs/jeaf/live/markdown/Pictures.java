@@ -62,6 +62,8 @@ final class Pictures {
 
   private Path folder;
 
+  private Path root;
+
   private boolean disposed;
 
   /**
@@ -74,10 +76,19 @@ final class Pictures {
 
   /**
    * @param newFolder Pictures with a relative path are loaded from this folder, <code>null</code> to ignore them.
+   * @param newRoot Pictures outside of this folder are not loaded.
    */
-  void setFolder( Path newFolder ) {
+  void setFolder( Path newFolder, Path newRoot ) {
     folder = newFolder;
+    root = newRoot;
     clear();
+  }
+
+  /**
+   * @return <code>null</code> if this is no link to a file below the root folder.
+   */
+  Path getFile( String link ) {
+    return LocalLink.resolve(link, folder, root);
   }
 
   private void clear( ) {
@@ -135,8 +146,8 @@ final class Pictures {
       if (path.regionMatches(true, 0, "https://", 0, 8) || path.regionMatches(true, 0, "http://", 0, 7)) {
         return loadFromWeb(URI.create(path));
       }
-      Path file = folder == null || path.isEmpty() ? null : folder.resolve(path).normalize();
-      if (file == null || !file.startsWith(folder.normalize())) {
+      Path file = getFile(path);
+      if (file == null) {
         throw new IOException("Not supported: " + path);
       }
       return CompletableFuture.supplyAsync(( ) -> read(file));

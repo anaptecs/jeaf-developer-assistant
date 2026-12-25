@@ -16,6 +16,7 @@ import java.util.Arrays;
 import java.util.BitSet;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -103,6 +104,11 @@ final class ParsedMarkdown {
   private final List<CodeBlock> codeBlocks = new ArrayList<>();
 
   private final List<LinkRange> links = new ArrayList<>();
+
+  /**
+   * Start of the headings by their name in links.
+   */
+  private final Map<String, Integer> anchors = new HashMap<>();
 
   /**
    * <code>null</code> if tags are shown as text.
@@ -215,6 +221,40 @@ final class ParsedMarkdown {
       }
     }
     return target;
+  }
+
+  /**
+   * @param anchor Name of a heading in links, for example <code>build-and-test</code>.
+   * @return Start of the heading, -1 if there is none.
+   */
+  int headingAt( String anchor ) {
+    return anchors.getOrDefault(anchor.toLowerCase(Locale.ROOT), -1);
+  }
+
+  /**
+   * Uses the same names as GitHub.
+   */
+  private void addAnchor( Heading heading, int start ) {
+    StringBuilder title = new StringBuilder();
+    addText(heading, title);
+    String name = title.toString().strip().toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{M}\\p{N}_ -]", "").replace(' ', '-');
+    String anchor = name;
+    for (int i = 1; anchors.containsKey(anchor); i++) {
+      anchor = name + "-" + i;
+    }
+    anchors.put(anchor, start);
+  }
+
+  private static void addText( Node node, StringBuilder text ) {
+    if (node instanceof Text literal) {
+      text.append(literal.getLiteral());
+    }
+    else if (node instanceof Code code) {
+      text.append(code.getLiteral());
+    }
+    for (Node child = node.getFirstChild(); child != null; child = child.getNext()) {
+      addText(child, text);
+    }
   }
 
   /**
@@ -362,6 +402,7 @@ final class ParsedMarkdown {
     }
     else if (node instanceof Heading heading) {
       heading(heading, start, end);
+      addAnchor(heading, start);
     }
     else if (node instanceof ThematicBreak) {
       mark(start, end, MARKER);

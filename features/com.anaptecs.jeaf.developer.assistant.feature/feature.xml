@@ -6,7 +6,7 @@
       provider-name="anaptecs GmbH">
 
    <description>
-      Collection of tools that improve productivity when working with Eclipse: view with the open pull requests of all projects in the workspace (GitHub and Bitbucket Data Center), no App Nap on macOS.
+      Collection of tools that improve productivity when working with Eclipse: view with the open pull requests of all projects in the workspace (GitHub and Bitbucket Data Center), editor for Markdown files, no App Nap on macOS.
    </description>
 
    <license url="https://www.apache.org/licenses/LICENSE-2.0">

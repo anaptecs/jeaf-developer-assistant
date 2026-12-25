@@ -83,6 +83,8 @@ public final class MarkdownText extends StyledText {
 
   private final List<Runnable> modeListeners = new ArrayList<>();
 
+  private final List<MarkdownChangeListener> changeListeners = new ArrayList<>();
+
   private final SourceCommand sourceCommand;
 
   private MarkdownTheme theme;
@@ -95,9 +97,11 @@ public final class MarkdownText extends StyledText {
 
   private LanguageField languageField;
 
-  private Consumer<String> linkHandler = this::openInBrowser;
+  private Consumer<String> linkHandler = this::openWebPage;
 
   private boolean htmlSupported = true;
+
+  private boolean undoSupported = true;
 
   private int availableWidth;
 
@@ -218,6 +222,32 @@ public final class MarkdownText extends StyledText {
   }
 
   /**
+   * Replaces a part of the Markdown. The cursor and the selection stay at the same text.
+   *
+   * @param offset Position in the Markdown.
+   */
+  public void replaceMarkdown( int offset, int length, String text ) {
+    checkWidget();
+    String inserted = withUnixLineBreaks(text);
+    int[] cursors = getSourceCursors();
+    for (int i = 0; i < cursors.length; i++) {
+      if (cursors[i] >= offset + length && cursors[i] > offset) {
+        cursors[i] += inserted.length() - length;
+      }
+      else if (cursors[i] > offset) {
+        cursors[i] = offset + Math.min(cursors[i] - offset, inserted.length());
+      }
+    }
+    remember(offset, offset + length, inserted);
+    replaceSource(offset, offset + length, inserted, cursors[0], cursors[1]);
+  }
+
+  public void addMarkdownListener( MarkdownChangeListener listener ) {
+    checkWidget();
+    changeListeners.add(listener);
+  }
+
+  /**
    * Same as {@link #setMarkdown(String)}.
    */
   @Override
@@ -254,7 +284,7 @@ public final class MarkdownText extends StyledText {
   /**
    * @param listener Is called after the mode or the shortcut to change it was changed.
    */
-  void addModeListener( Runnable listener ) {
+  public void addModeListener( Runnable listener ) {
     modeListeners.add(listener);
   }
 
@@ -273,9 +303,27 @@ public final class MarkdownText extends StyledText {
    * @param folder Folder for pictures with a relative path, <code>null</code> to ignore them.
    */
   public void setBaseFolder( Path folder ) {
+    setBaseFolder(folder, folder);
+  }
+
+  /**
+   * @param folder Folder for pictures and links with a relative path, <code>null</code> to ignore them.
+   * @param root Only files below this folder are used. Paths starting with a slash refer to it.
+   */
+  public void setBaseFolder( Path folder, Path root ) {
     checkWidget();
-    pictures.setFolder(folder);
+    pictures.setFolder(folder, root);
     refresh(true);
+  }
+
+  /**
+   * @param link Address of a link.
+   * @return File below the root folder that doesn't have to exist, <code>null</code> for all other links.
+   * @see #setBaseFolder(Path, Path)
+   */
+  public Path getLinkedFile( String link ) {
+    checkWidget();
+    return pictures.getFile(link);
   }
 
   /**
@@ -295,6 +343,15 @@ public final class MarkdownText extends StyledText {
     parse();
     openSections = new HashSet<>(markdown.initiallyOpenSections());
     refresh(true);
+  }
+
+  /**
+   * @param supported <code>false</code> if the changes are undone by somebody else, for example an editor.
+   */
+  public void setUndoSupported( boolean supported ) {
+    checkWidget();
+    undoSupported = supported;
+    history.clear();
   }
 
   private void applyMode( ) {
@@ -358,10 +415,20 @@ public final class MarkdownText extends StyledText {
     int start = source.caretToSource(event.start);
     int end = event.replaceCharCount == 0 ? start : endToSource(event.start + event.replaceCharCount);
     if (!undoing) {
-      history.add(new Edit(start, source.substring(start, end), event.newText, getSourceCaret()));
+      remember(start, end, event.newText);
     }
     source.replace(start, end, event.newText);
     changed = true;
+    changeListeners.forEach(listener -> listener.markdownChanged(start, end - start, event.newText));
+  }
+
+  /**
+   * Has to be called before the Markdown is changed.
+   */
+  private void remember( int start, int end, String text ) {
+    if (undoSupported) {
+      history.add(new Edit(start, source.substring(start, end), text, getSourceCaret()));
+    }
   }
 
   /**
@@ -381,7 +448,7 @@ public final class MarkdownText extends StyledText {
     checkWidget();
     Edit edit = mode == MarkdownMode.DISPLAY ? null : history.undo();
     if (edit != null) {
-      replaceSource(edit.offset(), edit.insertedEnd(), edit.removed(), edit.caret());
+      replaceSource(edit.offset(), edit.insertedEnd(), edit.removed(), edit.caret(), edit.caret());
     }
   }
 
@@ -389,16 +456,16 @@ public final class MarkdownText extends StyledText {
     checkWidget();
     Edit edit = mode == MarkdownMode.DISPLAY ? null : history.redo();
     if (edit != null) {
-      replaceSource(edit.offset(), edit.removedEnd(), edit.inserted(), edit.insertedEnd());
+      replaceSource(edit.offset(), edit.removedEnd(), edit.inserted(), edit.insertedEnd(), edit.insertedEnd());
     }
   }
 
   private void replaceSourceAsEdit( int start, int end, String text, int caret ) {
-    history.add(new Edit(start, source.substring(start, end), text, getSourceCaret()));
-    replaceSource(start, end, text, caret);
+    remember(start, end, text);
+    replaceSource(start, end, text, caret, caret);
   }
 
-  private void replaceSource( int start, int end, String text, int caret ) {
+  private void replaceSource( int start, int end, String text, int anchor, int caret ) {
     undoing = true;
     busy++;
     // Nothing may be hidden in the changed range, so that both texts can be changed in the same way
@@ -413,7 +480,7 @@ public final class MarkdownText extends StyledText {
     undoing = false;
     goalX = -1;
     parse();
-    update(caret, caret, false);
+    update(anchor, caret, false);
   }
 
   /**
@@ -447,6 +514,51 @@ public final class MarkdownText extends StyledText {
   }
 
   // Cursor and selection
+
+  /**
+   * @return Selected range of the Markdown: offset and length.
+   */
+  public Point getMarkdownSelection( ) {
+    checkWidget();
+    Point selection = getSelection();
+    int start = source.caretToSource(selection.x);
+    return new Point(start, selection.x == selection.y ? 0 : endToSource(selection.y) - start);
+  }
+
+  /**
+   * Selects a range of the Markdown and scrolls to it.
+   */
+  public void setMarkdownSelection( int offset, int length ) {
+    checkWidget();
+    setSourceSelection(offset, offset + length);
+    showSelection();
+  }
+
+  /**
+   * Places the cursor at a heading and scrolls to it.
+   *
+   * @param anchor Name of the heading in links without #.
+   * @return <code>false</code> if there is no such heading.
+   */
+  public boolean showHeading( String anchor ) {
+    checkWidget();
+    int offset = markdown.headingAt(anchor);
+    if (offset >= 0) {
+      setSourceCaret(offset);
+      setTopIndex(getLineAtOffset(source.toView(offset)));
+    }
+    return offset >= 0;
+  }
+
+  /**
+   * @return Start of the selection and position of the cursor.
+   */
+  private int[] getSourceCursors( ) {
+    Point selection = getSelection();
+    int caret = getCaretOffset();
+    int anchor = caret == selection.x ? selection.y : selection.x;
+    return new int[] { source.caretToSource(anchor), source.caretToSource(caret) };
+  }
 
   int getSourceCaret( ) {
     return source.caretToSource(getCaretOffset());
@@ -497,10 +609,8 @@ public final class MarkdownText extends StyledText {
     if (changed) {
       parse();
     }
-    Point selection = getSelection();
-    int caret = getCaretOffset();
-    int anchor = caret == selection.x ? selection.y : selection.x;
-    update(source.caretToSource(anchor), source.caretToSource(caret), force);
+    int[] cursors = getSourceCursors();
+    update(cursors[0], cursors[1], force);
   }
 
   private void update( int anchor, int caret, boolean force ) {
@@ -871,12 +981,13 @@ public final class MarkdownText extends StyledText {
   }
 
   /**
-   * Links may be part of texts written by others. Links to local files or applications are not opened.
+   * Opens a web page in the browser. Texts may be written by others, so an error is shown for all other links, for example
+   * to local files or applications.
    */
-  private void openInBrowser( String link ) {
+  public void openWebPage( String link ) {
     try {
       if (!link.regionMatches(true, 0, "https://", 0, 8) && !link.regionMatches(true, 0, "http://", 0, 7)) {
-        throw new MalformedURLException("Only links to web pages are supported: " + link);
+        throw new MalformedURLException("This link is not supported: " + link);
       }
       PlatformUI.getWorkbench().getBrowserSupport().getExternalBrowser().openURL(URI.create(link).toURL());
     }
