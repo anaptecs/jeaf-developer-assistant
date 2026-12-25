@@ -360,6 +360,7 @@ public final class MarkdownEditor extends EditorPart implements IGotoMarker {
   public void createPartControl( Composite parent ) {
     text = new MarkdownText(parent, SWT.V_SCROLL, getLastMode());
     text.setUndoSupported(false);
+    text.setPictureZoom(false);
     MarkdownLinks links = new MarkdownLinks(this, text);
     text.setLinkHandler(links::open);
     showDocument();

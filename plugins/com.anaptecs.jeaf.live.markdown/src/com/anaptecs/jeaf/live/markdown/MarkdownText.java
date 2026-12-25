@@ -38,6 +38,7 @@ import org.eclipse.swt.dnd.Clipboard;
 import org.eclipse.swt.dnd.TextTransfer;
 import org.eclipse.swt.dnd.Transfer;
 import org.eclipse.swt.events.VerifyEvent;
+import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Caret;
@@ -121,6 +122,8 @@ public final class MarkdownText extends StyledText {
 
   private boolean undoSupported = true;
 
+  private boolean pictureZoom = true;
+
   private TextLinks textLinks = TextLinks.NONE;
 
   private final VerifyKeyListener keyListener = this::handleKey;
@@ -160,6 +163,11 @@ public final class MarkdownText extends StyledText {
   private boolean mouseDown;
 
   private boolean dragged;
+
+  /**
+   * Selection before the mouse button was pressed.
+   */
+  private int[] previousCursors;
 
   /**
    * Column that is kept when the cursor is moved up and down, -1 for none.
@@ -415,6 +423,15 @@ public final class MarkdownText extends StyledText {
     checkWidget();
     undoSupported = supported;
     history.clear();
+  }
+
+  /**
+   * @param enabled <code>false</code> if a click on a picture only places the cursor. By default, it enlarges the
+   *        picture.
+   */
+  public void setPictureZoom( boolean enabled ) {
+    checkWidget();
+    pictureZoom = enabled;
   }
 
   private void applyMode( ) {
@@ -1039,6 +1056,7 @@ public final class MarkdownText extends StyledText {
       mouseDown = true;
       dragged = false;
       goalX = -1;
+      previousCursors = getSourceCursors();
     }
     else if (event.type == SWT.MouseMove) {
       dragged |= mouseDown;
@@ -1056,7 +1074,8 @@ public final class MarkdownText extends StyledText {
 
   private void hover( int x, int y, int stateMask ) {
     String link = linkAt(x, y);
-    boolean active = link != null && canOpenLinks(stateMask) || mode == MarkdownMode.DISPLAY && disclosureAt(x, y) >= 0;
+    boolean active = link != null && canOpenLinks(stateMask) || mode == MarkdownMode.DISPLAY && disclosureAt(x, y) >= 0
+        || pictureAt(x, y, stateMask) != null;
     setCursor(active ? getDisplay().getSystemCursor(SWT.CURSOR_HAND) : null);
     String toolTip = link;
     if (link == null && drawingAt(characterAt(x, y)) instanceof Picture picture) {
@@ -1104,6 +1123,28 @@ public final class MarkdownText extends StyledText {
   }
 
   /**
+   * @return Picture that is enlarged by a click, <code>null</code> if there is none.
+   */
+  private Picture pictureAt( int x, int y, int stateMask ) {
+    return pictureZoom && (stateMask & SWT.MODIFIER_MASK) == 0 && drawingAt(characterAt(x, y)) instanceof Picture picture
+        && pictures.get(picture.path()) != null ? picture : null;
+  }
+
+  private void enlarge( Picture picture ) {
+    // The cursor would show the Markdown of the picture
+    if (previousCursors != null) {
+      setSourceSelection(previousCursors[0], previousCursors[1]);
+    }
+    // The text control has to handle the click first
+    getDisplay().asyncExec(( ) -> {
+      Image image = isDisposed() ? null : pictures.get(picture.path());
+      if (image != null) {
+        PictureWindow.open(this, image, picture.getDescription());
+      }
+    });
+  }
+
+  /**
    * @return Start of the section with the title at this position, -1 for none.
    */
   private int disclosureAt( int x, int y ) {
@@ -1126,6 +1167,11 @@ public final class MarkdownText extends StyledText {
     String link = canOpenLinks(stateMask) ? linkAt(x, y) : null;
     if (link != null) {
       linkHandler.accept(link);
+      return true;
+    }
+    Picture picture = pictureAt(x, y, stateMask);
+    if (picture != null) {
+      enlarge(picture);
       return true;
     }
     if (mode == MarkdownMode.DISPLAY) {

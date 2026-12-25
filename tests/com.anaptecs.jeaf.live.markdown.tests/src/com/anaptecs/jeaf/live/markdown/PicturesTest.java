@@ -1,6 +1,7 @@
 package com.anaptecs.jeaf.live.markdown;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
@@ -13,7 +14,12 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.ImageData;
 import org.eclipse.swt.graphics.ImageLoader;
 import org.eclipse.swt.graphics.PaletteData;
+import org.eclipse.swt.graphics.Point;
+import org.eclipse.swt.graphics.Rectangle;
+import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
+import org.eclipse.swt.widgets.Event;
+import org.eclipse.swt.widgets.Shell;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -98,6 +104,70 @@ class PicturesTest {
       UI.waitFor("picture", ( ) -> text.computeSize(500, SWT.DEFAULT).y >= HEIGHT);
     });
     assertEquals("Not supported: ../picture.png", findProblem("../picture.png", subfolder));
+  }
+
+  private static Shell[] windows( MarkdownText text ) {
+    return text.getShell().getShells();
+  }
+
+  private static void pressMouse( Control control, int x, int y ) {
+    for (int type : new int[] { SWT.MouseDown, SWT.MouseUp }) {
+      Event event = new Event();
+      event.button = 1;
+      event.count = 1;
+      event.stateMask = type == SWT.MouseUp ? SWT.BUTTON1 : 0;
+      event.x = x;
+      event.y = y;
+      if (!control.isDisposed()) {
+        control.notifyListeners(type, event);
+      }
+    }
+  }
+
+  @Test
+  void clickEnlargesPicture( ) {
+    for (MarkdownMode mode : new MarkdownMode[] { MarkdownMode.DISPLAY, MarkdownMode.LIVE }) {
+      UI.run(mode, text -> {
+        text.setMarkdown("First\n\n![Picture](" + address + "/picture.png)");
+        UI.waitFor("picture", ( ) -> text.getLinePixel(3) - text.getLinePixel(2) >= HEIGHT);
+        Point position = text.getLocationAtOffset(text.getOffsetAtLine(2));
+        pressMouse(text, position.x + 20, position.y + 20);
+        assertEquals(0, text.getSourceCaret());
+        UI.waitFor("window", ( ) -> windows(text).length == 1);
+        Shell window = windows(text)[0];
+        assertEquals(new Point(3 * 200 + 2, 3 * HEIGHT + 2), window.getSize());
+        // Second click of a double-click
+        Event event = new Event();
+        event.count = 2;
+        window.notifyListeners(SWT.MouseDown, event);
+        assertFalse(window.isDisposed());
+        pressMouse(window, 5, 5);
+        assertTrue(window.isDisposed());
+
+        assertTrue(text.click(position.x + 20, position.y + 20, 0));
+        UI.waitFor("window", ( ) -> windows(text).length == 1);
+        event = new Event();
+        event.character = SWT.ESC;
+        windows(text)[0].notifyListeners(SWT.KeyDown, event);
+        assertEquals(0, windows(text).length);
+
+        text.setPictureZoom(false);
+        assertFalse(text.click(position.x + 20, position.y + 20, 0));
+      });
+    }
+  }
+
+  @Test
+  void enlargedPictureFitsIntoWindow( ) {
+    Rectangle screen = new Rectangle(0, 20, 2000, 1200);
+    Rectangle window = new Rectangle(100, 100, 1000, 800);
+    // Small pictures are not enlarged without limit
+    assertEquals(new Rectangle(569, 484, 62, 32), PictureWindow.place(new Rectangle(0, 0, 20, 10), window, screen));
+    assertEquals(new Rectangle(149, 274, 902, 452), PictureWindow.place(new Rectangle(0, 0, 600, 300), window, screen));
+    assertEquals(new Rectangle(149, 274, 902, 452), PictureWindow.place(new Rectangle(0, 0, 3000, 1500), window, screen));
+    // Window is partly outside of the screen
+    assertEquals(new Rectangle(1098, 274, 902, 452), PictureWindow.place(new Rectangle(0, 0, 600, 300),
+        new Rectangle(1500, 100, 1000, 800), screen));
   }
 
   @Test
