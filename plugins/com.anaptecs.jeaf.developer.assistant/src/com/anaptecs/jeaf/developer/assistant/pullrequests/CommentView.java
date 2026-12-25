@@ -107,12 +107,13 @@ final class CommentView extends Composite {
   }
 
   private void closeEditor( ) {
-    editor.dispose();
+    Editor closed = editor;
     editor = null;
     text.getControl().setVisible(true);
     actions.setVisible(true);
-    text.getControl().requestLayout();
     ScrolledColumn.of(this).setFocus();
+    closed.dispose();
+    text.getControl().requestLayout();
   }
 
   @Override
@@ -254,7 +255,7 @@ final class CommentView extends Composite {
 
     @Override
     public boolean setFocus( ) {
-      return field.setFocus();
+      return !field.isDisposed() && field.setFocus();
     }
   }
 }
