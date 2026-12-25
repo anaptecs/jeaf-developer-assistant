@@ -13,10 +13,13 @@ import org.eclipse.core.runtime.ILog;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.jface.action.IAction;
+import org.eclipse.jface.action.ToolBarManager;
 import org.eclipse.jface.commands.ActionHandler;
 import org.eclipse.jface.dialogs.ErrorDialog;
 import org.eclipse.jface.dialogs.IDialogSettings;
 import org.eclipse.jface.dialogs.MessageDialog;
+import org.eclipse.jface.layout.GridDataFactory;
+import org.eclipse.jface.layout.GridLayoutFactory;
 import org.eclipse.jface.text.BadLocationException;
 import org.eclipse.jface.text.IDocument;
 import org.eclipse.jface.text.IFindReplaceTarget;
@@ -31,6 +34,7 @@ import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.IEditorInput;
 import org.eclipse.ui.IEditorSite;
 import org.eclipse.ui.IURIEditorInput;
+import org.eclipse.ui.IWorkbenchCommandConstants;
 import org.eclipse.ui.PartInitException;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.handlers.IHandlerService;
@@ -62,7 +66,7 @@ public final class MarkdownEditor extends EditorPart implements IGotoMarker {
   private static final String TITLE = "Markdown Editor";
 
   /**
-   * The actions take the texts of the menus from here, but they are not shown.
+   * The search actions take their texts from here.
    */
   private static final ResourceBundle NO_TEXTS = new ListResourceBundle() {
     @Override
@@ -80,8 +84,6 @@ public final class MarkdownEditor extends EditorPart implements IGotoMarker {
   private MarkdownDocument connection;
 
   private MarkdownFindTarget findTarget;
-
-  private IAction toggleSource;
 
   private UndoActionHandler undo;
 
@@ -360,9 +362,17 @@ public final class MarkdownEditor extends EditorPart implements IGotoMarker {
 
   @Override
   public void createPartControl( Composite parent ) {
-    text = new MarkdownText(parent, SWT.V_SCROLL, getLastMode());
+    Composite content = new Composite(parent, SWT.NONE);
+    GridLayoutFactory.fillDefaults().spacing(0, 0).applyTo(content);
+    ToolBarManager toolBar = new ToolBarManager(SWT.FLAT);
+    GridDataFactory.swtDefaults().align(SWT.END, SWT.CENTER).applyTo(toolBar.createControl(content));
+    text = new MarkdownText(content, SWT.V_SCROLL, getLastMode());
+    GridDataFactory.fillDefaults().grab(true, true).applyTo(text);
+    toolBar.add(new ToggleSourceAction(text));
+    toolBar.update(false);
     text.setUndoSupported(false);
-    text.setLinkHandler(new MarkdownLinks(this, text)::open);
+    MarkdownLinks links = new MarkdownLinks(this, text);
+    text.setLinkHandler(links::open);
     showDocument();
     text.addMarkdownListener(( offset, removedLength, inserted ) -> connection.send(offset, removedLength, inserted));
     text.addModeListener(( ) -> {
@@ -381,13 +391,15 @@ public final class MarkdownEditor extends EditorPart implements IGotoMarker {
     // Also when the user returns from another application
     text.addListener(SWT.FocusIn, event -> text.getDisplay().asyncExec(this::checkFile));
     createActions();
+    new MarkdownContextMenu(text, links::open, undo, redo, find);
   }
 
   private void createActions( ) {
-    toggleSource = new ToggleSourceAction(text);
     undo = new UndoActionHandler(getSite(), connection.getUndoManager().getUndoContext());
     redo = new RedoActionHandler(getSite(), connection.getUndoManager().getUndoContext());
     find = new FindReplaceAction(NO_TEXTS, "", this);
+    find.setText("&Find/Replace...");
+    find.setActionDefinitionId(IWorkbenchCommandConstants.EDIT_FIND_AND_REPLACE);
     IHandlerService handlers = getSite().getService(IHandlerService.class);
     handlers.activateHandler("org.eclipse.ui.edit.findNext", new ActionHandler(new FindNextAction(NO_TEXTS, "", this, true)));
     handlers.activateHandler("org.eclipse.ui.edit.findPrevious",
@@ -458,10 +470,6 @@ public final class MarkdownEditor extends EditorPart implements IGotoMarker {
 
   MarkdownText getText( ) {
     return text;
-  }
-
-  IAction getToggleSource( ) {
-    return toggleSource;
   }
 
   IAction getUndo( ) {

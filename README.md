@@ -12,7 +12,7 @@ Collection of tools that improve productivity when working with Eclipse.
   Open it with *Window → Show View → Other... → JEAF → Pull Requests*.
   The logins stored in EGit are used. For GitHub this has to be a token that is allowed to read pull requests. To review and merge them, it also needs write access to pull requests and contents.
 - **Markdown Editor:** `.md` files are shown formatted while they are edited. The Markdown characters are only visible at the cursor.
-  The button `</>` in the toolbar or *Cmd+-* / *Ctrl+-* switches to the source. The last choice is used for the next file.
+  The button `</>` above the text, the context menu or *Cmd+-* / *Ctrl+-* switches to the source. The last choice is used for the next file.
   *Cmd+Click* / *Ctrl+Click* opens links to web pages, headings and other files of the repository. *Find/Replace* searches the complete Markdown, also the parts that are not visible.
 - **App Nap (macOS only):** App Nap is switched off while Eclipse is running, so that Eclipse is not throttled in the background.
   The Mac can still go to sleep when idle.

@@ -909,9 +909,9 @@ public final class MarkdownText extends StyledText {
   }
 
   /**
-   * @return <code>null</code> if there is no link.
+   * @return Address of the link at a position in this control, <code>null</code> if there is none.
    */
-  String linkAt( int x, int y ) {
+  public String linkAt( int x, int y ) {
     int offset = characterAt(x, y);
     if (offset < 0) {
       return null;

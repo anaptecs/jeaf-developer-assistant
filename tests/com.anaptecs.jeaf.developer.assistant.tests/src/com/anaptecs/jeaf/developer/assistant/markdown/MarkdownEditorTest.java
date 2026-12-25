@@ -12,8 +12,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Stream;
 
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IFolder;
@@ -31,12 +33,16 @@ import org.eclipse.jface.text.IFindReplaceTargetExtension3;
 import org.eclipse.jface.text.Region;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.Point;
+import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
+import org.eclipse.swt.widgets.MenuItem;
 import org.eclipse.swt.widgets.Shell;
+import org.eclipse.swt.widgets.ToolBar;
+import org.eclipse.swt.widgets.ToolItem;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.PlatformUI;
@@ -161,6 +167,17 @@ class MarkdownEditorTest {
       }
     }
     throw new AssertionError("No button " + text);
+  }
+
+  private static ToolItem sourceButton( MarkdownEditor editor ) {
+    ToolBar toolBar = (ToolBar) editor.getText().getParent().getChildren()[0];
+    assertEquals(1, toolBar.getItemCount());
+    return toolBar.getItem(0);
+  }
+
+  private static void press( ToolItem button ) {
+    button.setSelection(!button.getSelection());
+    button.notifyListeners(SWT.Selection, new Event());
   }
 
   @Test
@@ -334,14 +351,14 @@ class MarkdownEditorTest {
     IFile other = createFile("other.md", "Other **bold** text\n");
     UI.run(( ) -> {
       MarkdownEditor editor = open(file);
-      IAction button = editor.getToggleSource();
-      assertFalse(button.isChecked());
-      button.run();
-      assertTrue(button.isChecked());
+      ToolItem button = sourceButton(editor);
+      assertFalse(button.getSelection());
+      press(button);
+      assertTrue(button.getSelection());
       assertEquals(MarkdownMode.SOURCE, editor.getText().getMode());
       MarkdownEditor otherEditor = open(other);
       assertEquals("Other **bold** text\n", otherEditor.getText().getText());
-      otherEditor.getToggleSource().run();
+      press(sourceButton(otherEditor));
       // Editors that are already open don't change
       assertEquals(MarkdownMode.SOURCE, editor.getText().getMode());
       page().closeEditor(editor, false);
@@ -357,15 +374,63 @@ class MarkdownEditorTest {
       try {
         MarkdownEditor editor = open(file);
         assertEquals(MarkdownMode.DISPLAY, editor.getText().getMode());
-        assertFalse(editor.getToggleSource().isEnabled());
+        assertFalse(sourceButton(editor).getEnabled());
         assertTrue(path(file).toFile().setWritable(true));
         editor.checkFile();
         assertEquals(MarkdownMode.LIVE, editor.getText().getMode());
-        assertTrue(editor.getToggleSource().isEnabled());
+        assertTrue(sourceButton(editor).getEnabled());
       }
       finally {
         path(file).toFile().setWritable(true);
       }
+    });
+  }
+
+  // Context menu
+
+  /**
+   * @return Entries of the context menu without shortcuts, disabled ones in brackets.
+   */
+  private static List<String> openMenu( MarkdownText text, int offset ) {
+    Rectangle bounds = text.getTextBounds(offset, offset);
+    Point point = text.toDisplay(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    Event detect = new Event();
+    detect.x = point.x;
+    detect.y = point.y;
+    text.notifyListeners(SWT.MenuDetect, detect);
+    text.getMenu().notifyListeners(SWT.Show, new Event());
+    return Stream.of(text.getMenu().getItems()).filter(item -> item.getStyle() != SWT.SEPARATOR).map(item -> {
+      String name = item.getText().replace("&", "").replaceFirst("\t.*", "");
+      return item.isEnabled() ? name : "(" + name + ")";
+    }).toList();
+  }
+
+  private static MenuItem menuItem( MarkdownText text, String name ) {
+    return Stream.of(text.getMenu().getItems()).filter(item -> item.getText().replace("&", "").startsWith(name)).findFirst()
+        .orElseThrow();
+  }
+
+  @Test
+  void contextMenu( ) throws Exception {
+    IFile file = createFile("test.md", "Some text\n\n[Link](#title)\n\n# Title\n");
+    UI.run(( ) -> {
+      MarkdownEditor editor = open(file);
+      MarkdownText text = editor.getText();
+      // The window of the tests is too small
+      text.setSize(600, 400);
+      assertEquals(List.of("(Undo)", "(Redo)", "(Cut)", "(Copy)", "Paste", "Select All", "Find/Replace...",
+          "Show Markdown Source"), openMenu(text, 0));
+      text.setMarkdownSelection(0, 4);
+      assertTrue(openMenu(text, 0).containsAll(List.of("Cut", "Copy")));
+      assertEquals("Open Link", openMenu(text, text.getText().indexOf("Link")).get(0));
+      menuItem(text, "Open Link").notifyListeners(SWT.Selection, new Event());
+      assertEquals(text.getMarkdown().indexOf("# Title"), text.getMarkdownSelection().x);
+      openMenu(text, 0);
+      menuItem(text, "Show Markdown Source").notifyListeners(SWT.Selection, new Event());
+      assertEquals(MarkdownMode.SOURCE, text.getMode());
+      assertTrue(sourceButton(editor).getSelection());
+      openMenu(text, 0);
+      assertTrue(menuItem(text, "Show Markdown Source").getSelection());
     });
   }
 
