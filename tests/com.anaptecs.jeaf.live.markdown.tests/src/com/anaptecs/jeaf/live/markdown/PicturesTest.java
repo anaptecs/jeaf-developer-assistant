@@ -9,6 +9,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.function.Consumer;
 
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.ImageData;
@@ -124,37 +125,42 @@ class PicturesTest {
     }
   }
 
+  /**
+   * Only one window for each text, as Linux may report the focus of a closed window late.
+   */
+  private void enlarge( MarkdownMode mode, Consumer<Shell> close ) {
+    UI.run(mode, text -> {
+      text.setMarkdown("First\n\n![Picture](" + address + "/picture.png)");
+      UI.waitFor("picture", ( ) -> text.getLinePixel(3) - text.getLinePixel(2) >= HEIGHT);
+      Point position = text.getLocationAtOffset(text.getOffsetAtLine(2));
+      pressMouse(text, position.x + 20, position.y + 20);
+      assertEquals(0, text.getSourceCaret());
+      UI.waitFor("window", ( ) -> windows(text).length == 1);
+      Shell window = windows(text)[0];
+      assertEquals(new Point(3 * 200 + 2, 3 * HEIGHT + 2), window.getSize());
+      close.accept(window);
+      assertTrue(window.isDisposed());
+
+      text.setPictureZoom(false);
+      assertFalse(text.click(position.x + 20, position.y + 20, 0));
+    });
+  }
+
   @Test
   void clickEnlargesPicture( ) {
-    for (MarkdownMode mode : new MarkdownMode[] { MarkdownMode.DISPLAY, MarkdownMode.LIVE }) {
-      UI.run(mode, text -> {
-        text.setMarkdown("First\n\n![Picture](" + address + "/picture.png)");
-        UI.waitFor("picture", ( ) -> text.getLinePixel(3) - text.getLinePixel(2) >= HEIGHT);
-        Point position = text.getLocationAtOffset(text.getOffsetAtLine(2));
-        pressMouse(text, position.x + 20, position.y + 20);
-        assertEquals(0, text.getSourceCaret());
-        UI.waitFor("window", ( ) -> windows(text).length == 1);
-        Shell window = windows(text)[0];
-        assertEquals(new Point(3 * 200 + 2, 3 * HEIGHT + 2), window.getSize());
-        // Second click of a double-click
-        Event event = new Event();
-        event.count = 2;
-        window.notifyListeners(SWT.MouseDown, event);
-        assertFalse(window.isDisposed());
-        pressMouse(window, 5, 5);
-        assertTrue(window.isDisposed());
-
-        assertTrue(text.click(position.x + 20, position.y + 20, 0));
-        UI.waitFor("window", ( ) -> windows(text).length == 1);
-        event = new Event();
-        event.character = SWT.ESC;
-        windows(text)[0].notifyListeners(SWT.KeyDown, event);
-        assertEquals(0, windows(text).length);
-
-        text.setPictureZoom(false);
-        assertFalse(text.click(position.x + 20, position.y + 20, 0));
-      });
-    }
+    enlarge(MarkdownMode.DISPLAY, window -> {
+      // Second click of a double-click
+      Event event = new Event();
+      event.count = 2;
+      window.notifyListeners(SWT.MouseDown, event);
+      assertFalse(window.isDisposed());
+      pressMouse(window, 5, 5);
+    });
+    enlarge(MarkdownMode.LIVE, window -> {
+      Event event = new Event();
+      event.character = SWT.ESC;
+      window.notifyListeners(SWT.KeyDown, event);
+    });
   }
 
   @Test
