@@ -81,7 +81,7 @@ final class ScrolledColumn extends ScrolledComposite {
 
   @Override
   public boolean setFocus( ) {
-    // Not one of the links
-    return content.forceFocus();
+    // Not one of the links. Linux looks for a new focus while the controls are disposed.
+    return !content.isDisposed() && content.forceFocus();
   }
 }

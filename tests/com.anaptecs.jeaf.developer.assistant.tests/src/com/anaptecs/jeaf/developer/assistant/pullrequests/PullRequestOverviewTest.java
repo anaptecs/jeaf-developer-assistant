@@ -231,6 +231,29 @@ class PullRequestOverviewTest {
     });
   }
 
+  /**
+   * On Linux, the parents of a control get the focus while it is disposed.
+   */
+  @Test
+  void focusWhileControlsAreDisposed( ) {
+    open(null);
+    UI.run(( ) -> {
+      show(details("", thread(comment("1", CommentKind.GENERAL, true, "Text"))));
+      edit();
+      List<Boolean> focused = new ArrayList<>();
+      TestControls.button(overview, "Save").addDisposeListener(event -> focused.add(overview.setFocus()));
+      TestControls.press(overview, "Cancel");
+      assertEquals(1, focused.size());
+      assertNull(field());
+
+      edit();
+      TestControls.button(overview, "Save").addDisposeListener(event -> focused.add(overview.setFocus()));
+      first(StatusView.class).addDisposeListener(event -> focused.add(overview.setFocus()));
+      overview.dispose();
+      assertEquals(3, focused.size());
+    });
+  }
+
   private MarkdownText edit( ) {
     TestControls.click(TestControls.links(overview, "Edit").get(0));
     return field();
