@@ -9,7 +9,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletionStage;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -36,6 +38,7 @@ import org.eclipse.swt.dnd.Clipboard;
 import org.eclipse.swt.dnd.TextTransfer;
 import org.eclipse.swt.dnd.Transfer;
 import org.eclipse.swt.events.VerifyEvent;
+import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Caret;
@@ -108,9 +111,18 @@ public final class MarkdownText extends StyledText {
 
   private Consumer<String> linkHandler = this::openWebPage;
 
+  /**
+   * <code>null</code> if pictures can't be pasted.
+   */
+  private Function<byte[], CompletionStage<String>> pictureStore;
+
+  private int storedPictures;
+
   private boolean htmlSupported = true;
 
   private boolean undoSupported = true;
+
+  private boolean pictureZoom = true;
 
   private TextLinks textLinks = TextLinks.NONE;
 
@@ -151,6 +163,11 @@ public final class MarkdownText extends StyledText {
   private boolean mouseDown;
 
   private boolean dragged;
+
+  /**
+   * Selection before the mouse button was pressed.
+   */
+  private int[] previousCursors;
 
   /**
    * Column that is kept when the cursor is moved up and down, -1 for none.
@@ -245,6 +262,14 @@ public final class MarkdownText extends StyledText {
     checkWidget();
     endComposition();
     String inserted = withUnixLineBreaks(text);
+    remember(offset, offset + length, inserted);
+    replaceSource(offset, length, inserted);
+  }
+
+  /**
+   * The cursor and the selection stay at the same text.
+   */
+  private void replaceSource( int offset, int length, String inserted ) {
     int[] cursors = getSourceCursors();
     for (int i = 0; i < cursors.length; i++) {
       if (cursors[i] >= offset + length && cursors[i] > offset) {
@@ -254,7 +279,6 @@ public final class MarkdownText extends StyledText {
         cursors[i] = offset + Math.min(cursors[i] - offset, inserted.length());
       }
     }
-    remember(offset, offset + length, inserted);
     replaceSource(offset, offset + length, inserted, cursors[0], cursors[1]);
   }
 
@@ -382,12 +406,32 @@ public final class MarkdownText extends StyledText {
   }
 
   /**
+   * Allows to paste pictures.
+   *
+   * @param store Receives a picture as PNG and returns its address. The result has to be completed in the UI thread. If it
+   *        fails, the picture is removed from the text without a message.
+   */
+  public void setPictureStore( Function<byte[], CompletionStage<String>> store ) {
+    checkWidget();
+    pictureStore = store;
+  }
+
+  /**
    * @param supported <code>false</code> if the changes are undone by somebody else, for example an editor.
    */
   public void setUndoSupported( boolean supported ) {
     checkWidget();
     undoSupported = supported;
     history.clear();
+  }
+
+  /**
+   * @param enabled <code>false</code> if a click on a picture only places the cursor. By default, it enlarges the
+   *        picture.
+   */
+  public void setPictureZoom( boolean enabled ) {
+    checkWidget();
+    pictureZoom = enabled;
   }
 
   private void applyMode( ) {
@@ -921,6 +965,62 @@ public final class MarkdownText extends StyledText {
     }
   }
 
+  /**
+   * If there is no text in the clipboard, a picture is pasted.
+   *
+   * @see #setPictureStore(Function)
+   */
+  @Override
+  public void paste( ) {
+    checkWidget();
+    byte[] picture = pictureStore == null || !getEditable() ? null : ClipboardPicture.get(getDisplay());
+    if (picture == null) {
+      super.paste();
+    }
+    else {
+      insertPicture(picture);
+    }
+  }
+
+  /**
+   * Replaces the selection by a picture. A placeholder is shown until it is stored.
+   *
+   * @see #setPictureStore(Function)
+   */
+  public void insertPicture( byte[] png ) {
+    checkWidget();
+    endComposition();
+    storedPictures++;
+    String placeholder = "[Uploading picture " + storedPictures + "...]";
+    Point selection = getMarkdownSelection();
+    replaceSourceAsEdit(selection.x, selection.x + selection.y, placeholder, selection.x + placeholder.length());
+    showSelection();
+    pictureStore.apply(png).whenComplete(( address, error ) -> {
+      if (!isDisposed()) {
+        pictureStored(placeholder, png, error == null ? address : null);
+      }
+    });
+  }
+
+  /**
+   * @param address <code>null</code> if the picture could not be stored.
+   */
+  private void pictureStored( String placeholder, byte[] png, String address ) {
+    endComposition();
+    String text = "";
+    if (address != null) {
+      pictures.put(address, png);
+      text = "![Screenshot](" + address + ")";
+    }
+    // It may have been moved or deleted in the meantime
+    int offset = source.toString().indexOf(placeholder);
+    history.substitute(offset, placeholder, text);
+    if (offset >= 0) {
+      replaceSource(offset, placeholder.length(), text);
+      showSelection();
+    }
+  }
+
   @Override
   public void cut( ) {
     copy();
@@ -956,6 +1056,7 @@ public final class MarkdownText extends StyledText {
       mouseDown = true;
       dragged = false;
       goalX = -1;
+      previousCursors = getSourceCursors();
     }
     else if (event.type == SWT.MouseMove) {
       dragged |= mouseDown;
@@ -973,7 +1074,8 @@ public final class MarkdownText extends StyledText {
 
   private void hover( int x, int y, int stateMask ) {
     String link = linkAt(x, y);
-    boolean active = link != null && canOpenLinks(stateMask) || mode == MarkdownMode.DISPLAY && disclosureAt(x, y) >= 0;
+    boolean active = link != null && canOpenLinks(stateMask) || mode == MarkdownMode.DISPLAY && disclosureAt(x, y) >= 0
+        || pictureAt(x, y, stateMask) != null;
     setCursor(active ? getDisplay().getSystemCursor(SWT.CURSOR_HAND) : null);
     String toolTip = link;
     if (link == null && drawingAt(characterAt(x, y)) instanceof Picture picture) {
@@ -1021,6 +1123,28 @@ public final class MarkdownText extends StyledText {
   }
 
   /**
+   * @return Picture that is enlarged by a click, <code>null</code> if there is none.
+   */
+  private Picture pictureAt( int x, int y, int stateMask ) {
+    return pictureZoom && (stateMask & SWT.MODIFIER_MASK) == 0 && drawingAt(characterAt(x, y)) instanceof Picture picture
+        && pictures.get(picture.path()) != null ? picture : null;
+  }
+
+  private void enlarge( Picture picture ) {
+    // The cursor would show the Markdown of the picture
+    if (previousCursors != null) {
+      setSourceSelection(previousCursors[0], previousCursors[1]);
+    }
+    // The text control has to handle the click first
+    getDisplay().asyncExec(( ) -> {
+      Image image = isDisposed() ? null : pictures.get(picture.path());
+      if (image != null) {
+        PictureWindow.open(this, image, picture.getDescription());
+      }
+    });
+  }
+
+  /**
    * @return Start of the section with the title at this position, -1 for none.
    */
   private int disclosureAt( int x, int y ) {
@@ -1043,6 +1167,11 @@ public final class MarkdownText extends StyledText {
     String link = canOpenLinks(stateMask) ? linkAt(x, y) : null;
     if (link != null) {
       linkHandler.accept(link);
+      return true;
+    }
+    Picture picture = pictureAt(x, y, stateMask);
+    if (picture != null) {
+      enlarge(picture);
       return true;
     }
     if (mode == MarkdownMode.DISPLAY) {

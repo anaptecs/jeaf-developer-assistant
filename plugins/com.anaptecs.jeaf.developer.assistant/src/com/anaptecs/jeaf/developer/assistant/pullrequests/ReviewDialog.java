@@ -5,9 +5,11 @@ import org.eclipse.jface.dialogs.TitleAreaDialog;
 import org.eclipse.jface.layout.GridDataFactory;
 import org.eclipse.jface.layout.GridLayoutFactory;
 import org.eclipse.jface.preference.JFacePreferences;
+import org.eclipse.jface.resource.JFaceColors;
 import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.SelectionListener;
+import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
@@ -26,31 +28,37 @@ final class ReviewDialog extends TitleAreaDialog {
 
   private static final int COMMENT_LINES = 8;
 
+  private final PullRequestSession session;
+
   private final PullRequest pullRequest;
 
   private final PullRequestDetails details;
 
   private final String obstacle;
 
-  private final PeopleSearch peopleSearch;
-
   private MarkdownText commentText;
+
+  private ScreenshotUpload screenshots;
+
+  /**
+   * Is only visible if a screenshot could not be uploaded.
+   */
+  private Label screenshotProblem;
 
   private String comment;
 
   private ReviewAction action = ReviewAction.COMMENT;
 
   /**
-   * @param peopleSearch Proposes users in the comment.
    * @param obstacle Reason why only comments are possible or <code>null</code>.
    * @param comment Initial text.
    */
-  ReviewDialog( Shell parent, PullRequest pullRequest, PullRequestDetails details, PeopleSearch peopleSearch,
-      String obstacle, String comment ) {
+  ReviewDialog( Shell parent, PullRequestSession session, PullRequestDetails details, String obstacle,
+      String comment ) {
     super(parent);
-    this.pullRequest = pullRequest;
+    this.session = session;
+    pullRequest = session.pullRequest();
     this.details = details;
-    this.peopleSearch = peopleSearch;
     this.obstacle = obstacle;
     this.comment = comment;
     setHelpAvailable(false);
@@ -98,10 +106,16 @@ final class ReviewDialog extends TitleAreaDialog {
     commentText.setMarkdown(comment);
     commentText.addMarkdownListener(( offset, length, inserted ) -> validate());
     MarkdownContextMenu.install(commentText);
-    MentionPopup.install(commentText, peopleSearch);
+    MentionPopup.install(commentText, new PeopleSearch(session));
+    screenshots = new ScreenshotUpload(commentText, session, this::validate, this::showScreenshotProblem);
     GridDataFactory.fillDefaults().grab(true, true)
         .hint(convertWidthInCharsToPixels(COMMENT_CHARACTERS), convertHeightInCharsToPixels(COMMENT_LINES))
         .applyTo(commentText);
+    screenshotProblem = new Label(content, SWT.WRAP);
+    screenshotProblem.setForeground(JFaceColors.getErrorText(parent.getDisplay()));
+    GridDataFactory.fillDefaults().hint(convertWidthInCharsToPixels(COMMENT_CHARACTERS), SWT.DEFAULT)
+        .applyTo(screenshotProblem);
+    showScreenshotProblem("");
 
     addChoice(content, ReviewAction.COMMENT, "Comment", "Send feedback without approving or requesting changes", null);
     addChoice(content, ReviewAction.APPROVE, "Approve", "Send feedback and approve the merge", obstacle);
@@ -129,6 +143,13 @@ final class ReviewDialog extends TitleAreaDialog {
     GridDataFactory.fillDefaults().indent(convertWidthInCharsToPixels(4), 0).applyTo(label);
   }
 
+  private void showScreenshotProblem( String message ) {
+    screenshotProblem.setText(message.replace("&", "&&"));
+    screenshotProblem.setVisible(!message.isEmpty());
+    ((GridData) screenshotProblem.getLayoutData()).exclude = message.isEmpty();
+    screenshotProblem.requestLayout();
+  }
+
   private void validate( ) {
     boolean commentRequired = switch (action) {
       case COMMENT -> !details.reviewStarted();
@@ -137,8 +158,8 @@ final class ReviewDialog extends TitleAreaDialog {
       default -> false;
     };
     boolean complete = !commentRequired || !commentText.getMarkdown().isBlank();
-    getButton(IDialogConstants.OK_ID).setEnabled(complete);
-    setMessage(!complete ? "Enter a comment for the author."
+    getButton(IDialogConstants.OK_ID).setEnabled(complete && !screenshots.isRunning());
+    setMessage(screenshots.isRunning() ? "The screenshot is being uploaded." : !complete ? "Enter a comment for the author."
         : details.reviewStarted() ? "Your collected comments (" + details.drafts() + ") are sent as well."
             : "Submit your review.");
   }

@@ -311,6 +311,34 @@ class PullRequestOverviewTest {
   }
 
   @Test
+  void screenshot( ) throws Exception {
+    AtomicReference<Response> answer = new AtomicReference<>(new Response(422, "{\"message\":\"Not allowed\"}"));
+    try (FakeServer server = new FakeServer(request -> request.resource().startsWith("/user-attachments/") ? answer.get()
+        : GitHubServerTest.upload(request))) {
+      open(new PullRequestLoader(uri -> Optional.of(new ServerLogin("user", "token")), server.uri()));
+      UI.run(( ) -> {
+        show(details("", thread(comment("1", CommentKind.GENERAL, true, "Text"))));
+        edit().insertPicture("PNG".getBytes());
+        assertFalse(TestControls.button(overview, "Save").getEnabled());
+      });
+      waitFor(( ) -> TestControls.texts(overview).contains("Server answered with HTTP 422: Not allowed"), "Error is not shown");
+      UI.run(( ) -> {
+        assertEquals("Text", field().getMarkdown());
+        assertTrue(TestControls.button(overview, "Save").getEnabled());
+        answer.set(new Response(201, "{\"url\":\"https://example.org/1\"}"));
+        field().insertPicture("PNG".getBytes());
+      });
+      waitFor(( ) -> field().getMarkdown().equals("![Screenshot](https://example.org/1)Text"), "Screenshot was not added");
+      UI.run(( ) -> {
+        assertFalse(TestControls.texts(overview).contains("Server answered with HTTP 422: Not allowed"));
+        // The answer of the server is ignored
+        field().insertPicture("PNG".getBytes());
+        TestControls.press(overview, "Cancel");
+      });
+    }
+  }
+
+  @Test
   void saveComment( ) throws Exception {
     AtomicReference<String> error = new AtomicReference<>("Not allowed");
     AtomicReference<String> text = new AtomicReference<>("First");

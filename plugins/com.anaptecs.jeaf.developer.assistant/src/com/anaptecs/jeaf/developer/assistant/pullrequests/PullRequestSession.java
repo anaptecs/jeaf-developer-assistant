@@ -270,6 +270,17 @@ final class PullRequestSession {
     return loader.findPeople(pullRequest, query);
   }
 
+  /**
+   * @param result Receives the address of the picture.
+   */
+  void uploadPicture( byte[] png, Consumer<Loaded<String>> result ) {
+    Job.create("Uploading screenshot for pull request #" + pullRequest.number(), monitor -> {
+      Loaded<String> address = Loaded.of(( ) -> loader.uploadPicture(pullRequest, png));
+      runInUI(( ) -> result.accept(address));
+      return Status.OK_STATUS;
+    }).schedule();
+  }
+
   private PullRequestActionJob createJob( String name, PullRequestActionJob.Action action,
       PullRequestActionJob.Result result ) {
     PullRequestActionJob job =

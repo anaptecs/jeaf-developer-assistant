@@ -6,7 +6,8 @@ Collection of tools that improve productivity when working with Eclipse.
   Tabs show the pull requests waiting for your review, the ones created by you and all of them.
   Double-click opens a pull request in Eclipse. The context menu also opens it in the browser and checks out its branch.
   The editor in Eclipse shows title, branches and the buttons to review and merge above its tabs. It shows description, merge status, reviewers, the latest build (other builds of the branch are collapsed), comments and commits on tab *Overview*. Drag the line between both columns to change their width, a double-click restores the default; both columns scroll separately. Click the file of a comment to open it on tab *Changes*. *Edit* and *Delete* change your own comments in place. Tab *Changes* shows the changed files in one column together with their comments.
-  *+* in front of a line adds a comment, drag it to comment on several lines. Comments are sent immediately or collected and sent together with the review. Type *@* to mention somebody.
+  *+* in front of a line adds a comment, drag it to comment on several lines. Comments are sent immediately or collected and sent together with the review. Type *@* to mention somebody. Click a picture on tab *Overview* or in a comment to enlarge it.
+  On GitHub, *Paste* uploads a screenshot into the comment of a review or a comment that is edited on tab *Overview*. This needs write access to the repository. An uploaded screenshot can't be deleted, even if the comment is not saved.
   The buttons above the changes and *Navigate → Next / Previous* go to the next or previous difference, also in other files.
   *Submit Review* next to the title sends a comment, approves the pull request or requests changes. The comment is shown formatted while it is typed, as in the Markdown Editor. The buttons next to it withdraw the own review and merge the pull request.
   Open it with *Window → Show View → Other... → JEAF → Pull Requests*.
@@ -25,6 +26,8 @@ Text control for Eclipse plug-ins that shows Markdown formatted. It is a plug-in
 - **Three modes:** formatted text, live editing (the Markdown characters are only visible at the cursor) and source.
   *Cmd+-* / *Ctrl+-* or the button of `ToggleSourceAction` switches between live editing and source.
 - **Supported:** headings, lists, task lists, tables, quotes, code, links, pictures, strikethrough and common HTML tags including sections that can be collapsed.
+- **Large pictures:** a click enlarges a picture, *Esc* or another click closes it. `setPictureZoom` switches it off.
+- **Pasting pictures:** `setPictureStore` receives a picture from the clipboard and returns its address.
 - **Look:** follows the fonts and colors of Eclipse, also the dark theme.
 - **Code:** is colored if [TM4E](https://github.com/eclipse-tm4e/tm4e) and its language pack are installed.
 

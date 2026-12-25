@@ -148,6 +148,8 @@ final class CommentView extends Composite {
 
     private final Button cancel;
 
+    private final ScreenshotUpload screenshots;
+
     private Editor( ) {
       super(CommentView.this, SWT.NONE);
       OverviewColors.follow(this);
@@ -168,6 +170,7 @@ final class CommentView extends Composite {
         getDisplay().asyncExec(this::updateHeight);
       });
       field.addVerifyKeyListener(this::saveWithKeys);
+      screenshots = new ScreenshotUpload(field, session, this::updateButtons, this::setProblem);
       problem = OverviewControls.label(this, "", SWT.WRAP, ( ) -> JFaceColors.getErrorText(getDisplay()));
       problem.setLayoutData(TEXT);
       problem.setVisible(false);
@@ -202,7 +205,7 @@ final class CommentView extends Composite {
     }
 
     private void updateButtons( ) {
-      save.setEnabled(!field.getMarkdown().isBlank());
+      save.setEnabled(!field.getMarkdown().isBlank() && !screenshots.isRunning());
     }
 
     private void saveWithKeys( VerifyEvent event ) {

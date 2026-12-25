@@ -154,6 +154,12 @@ final class PullRequestLoader {
         logins.get(repository.server()));
   }
 
+  String uploadPicture( PullRequest pullRequest, byte[] png ) throws IOException, InterruptedException {
+    RemoteRepository repository = pullRequest.repository();
+    return connect(repository.server(), repository.serverType()).uploadPicture(pullRequest, png,
+        logins.get(repository.server()));
+  }
+
   interface Change {
     void run( PullRequestServer server, ServerLogin login ) throws IOException, InterruptedException;
   }

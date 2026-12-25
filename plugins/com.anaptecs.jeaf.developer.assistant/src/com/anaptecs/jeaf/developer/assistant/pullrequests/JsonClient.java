@@ -28,32 +28,43 @@ final class JsonClient {
 
   private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
 
+  private static final Duration UPLOAD_TIMEOUT = Duration.ofMinutes(3);
+
   private static final int MAX_REDIRECTS = 5;
 
   // Redirects are handled here, so that the login is never sent to another server.
   private final HttpClient client = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build();
 
+  private static HttpRequest.Builder newRequest( ) {
+    return HttpRequest.newBuilder().header("Accept", "application/json").timeout(REQUEST_TIMEOUT);
+  }
+
   JsonObject get( URI uri, String authorization ) throws IOException, InterruptedException {
-    return send(uri, HttpRequest.newBuilder().GET(), authorization);
+    return send(uri, newRequest().GET(), authorization);
   }
 
   JsonObject post( URI uri, String authorization, JsonElement body ) throws IOException, InterruptedException {
-    return send(uri, HttpRequest.newBuilder().header("Content-Type", "application/json")
+    return send(uri, newRequest().header("Content-Type", "application/json")
         .POST(BodyPublishers.ofString(body.toString())), authorization);
   }
 
   JsonObject put( URI uri, String authorization, JsonObject body ) throws IOException, InterruptedException {
-    return send(uri, HttpRequest.newBuilder().header("Content-Type", "application/json")
+    return send(uri, newRequest().header("Content-Type", "application/json")
         .PUT(BodyPublishers.ofString(body.toString())), authorization);
   }
 
   JsonObject delete( URI uri, String authorization ) throws IOException, InterruptedException {
-    return send(uri, HttpRequest.newBuilder().DELETE(), authorization);
+    return send(uri, newRequest().DELETE(), authorization);
   }
 
   JsonObject delete( URI uri, String authorization, JsonObject body ) throws IOException, InterruptedException {
-    return send(uri, HttpRequest.newBuilder().header("Content-Type", "application/json")
+    return send(uri, newRequest().header("Content-Type", "application/json")
         .method("DELETE", BodyPublishers.ofString(body.toString())), authorization);
+  }
+
+  JsonObject upload( URI uri, String authorization, byte[] content ) throws IOException, InterruptedException {
+    return send(uri, HttpRequest.newBuilder().header("Accept", "application/vnd.github+json").timeout(UPLOAD_TIMEOUT)
+        .header("Content-Type", "application/octet-stream").POST(BodyPublishers.ofByteArray(content)), authorization);
   }
 
   /**
@@ -90,7 +101,7 @@ final class JsonClient {
 
   private JsonObject send( URI uri, HttpRequest.Builder request, String authorization )
     throws IOException, InterruptedException {
-    request.header("Authorization", authorization).header("Accept", "application/json").timeout(REQUEST_TIMEOUT);
+    request.header("Authorization", authorization);
     URI currentURI = uri;
     HttpResponse<String> response = send(request.uri(currentURI).build(), BodyHandlers.ofString());
     for (int i = 0; i < MAX_REDIRECTS && isRedirect(response); i++) {
@@ -147,7 +158,7 @@ final class JsonClient {
     if (status == 204) {
       return new JsonObject();
     }
-    if (status != 200) {
+    if (status != 200 && status != 201) {
       String details = errorMessage(response.body());
       throw new IOException("Server answered with HTTP " + status + (details.isEmpty() ? "." : ": " + details));
     }

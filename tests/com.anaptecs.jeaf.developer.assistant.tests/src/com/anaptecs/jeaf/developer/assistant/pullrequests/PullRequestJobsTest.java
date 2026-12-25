@@ -742,8 +742,8 @@ class PullRequestJobsTest {
       ReviewDialog[] dialog = new ReviewDialog[1];
       ui(( ) -> {
         session.setDetails(new Loaded<>(details, null));
-        dialog[0] = new ReviewDialog(PlatformUI.getWorkbench().getActiveWorkbenchWindow().getShell(), PULL_REQUEST,
-            details, new PeopleSearch(session), null, "");
+        dialog[0] = new ReviewDialog(PlatformUI.getWorkbench().getActiveWorkbenchWindow().getShell(), session,
+            details, null, "");
         dialog[0].setBlockOnOpen(false);
         dialog[0].open();
       });
@@ -911,7 +911,7 @@ class PullRequestJobsTest {
     PullRequestDetails details = loadDetails();
     ui(( ) -> {
       ReviewDialog dialog = new ReviewDialog(PlatformUI.getWorkbench().getActiveWorkbenchWindow().getShell(),
-          PULL_REQUEST, details, new PeopleSearch(new PullRequestSession(PULL_REQUEST, null, null)), null, "");
+          new PullRequestSession(PULL_REQUEST, null, null), details, null, "");
       dialog.setBlockOnOpen(false);
       dialog.open();
       Shell shell = dialog.getShell();

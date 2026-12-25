@@ -270,8 +270,7 @@ final class PullRequestHeader extends Composite {
     String obstacle = !current.open() ? "The pull request is not open"
         : session.pullRequest().createdByMe() ? "You can't review your own pull request"
             : session.hasNewCommits() ? PullRequestServer.NEW_COMMITS : null;
-    ReviewDialog dialog = new ReviewDialog(getShell(), session.pullRequest(), current, new PeopleSearch(session),
-        obstacle, unsentComment);
+    ReviewDialog dialog = new ReviewDialog(getShell(), session, current, obstacle, unsentComment);
     if (dialog.open() == Window.OK) {
       ReviewAction action = dialog.getAction();
       String comment = dialog.getComment();
