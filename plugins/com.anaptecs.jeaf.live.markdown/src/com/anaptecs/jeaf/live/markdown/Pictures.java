@@ -22,6 +22,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.UnaryOperator;
 
 import org.eclipse.swt.SWTException;
 import org.eclipse.swt.graphics.Image;
@@ -60,6 +61,8 @@ final class Pictures {
 
   private final Map<String, Entry> entries = new HashMap<>();
 
+  private UnaryOperator<String> resolver = UnaryOperator.identity();
+
   private Path folder;
 
   private Path root;
@@ -72,6 +75,10 @@ final class Pictures {
   Pictures( Display display, Runnable loaded ) {
     this.display = display;
     this.loaded = loaded;
+  }
+
+  void setResolver( UnaryOperator<String> newResolver ) {
+    resolver = newResolver;
   }
 
   /**
@@ -109,7 +116,7 @@ final class Pictures {
     if (entry == null) {
       Entry newEntry = new Entry();
       entries.put(path, newEntry);
-      load(path).whenComplete(( data, error ) -> finish(path, newEntry, data, error));
+      load(resolver.apply(path)).whenComplete(( data, error ) -> finish(path, newEntry, data, error));
       return null;
     }
     return entry.image;

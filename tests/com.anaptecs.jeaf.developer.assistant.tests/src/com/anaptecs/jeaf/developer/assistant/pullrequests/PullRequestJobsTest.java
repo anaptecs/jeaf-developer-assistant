@@ -71,6 +71,7 @@ import org.eclipse.ui.IEditorSite;
 import org.eclipse.ui.ISharedImages;
 import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.PlatformUI;
+import org.eclipse.ui.forms.widgets.ExpandableComposite;
 import org.eclipse.ui.forms.widgets.Hyperlink;
 import org.eclipse.ui.actions.ActionFactory;
 import org.eclipse.ui.intro.IIntroManager;
@@ -202,8 +203,7 @@ class PullRequestJobsTest {
             files.getItem(1).getItem(0).getImage());
         icons.dispose();
       });
-      Browser overview = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
-      waitFor(( ) -> overview.getText().contains("<b>Important</b> change"), "Details are not shown");
+      ui(( ) -> assertTrue(overviewTexts(tabs).contains("**Important** change")));
       ui(( ) -> {
         tabs.setSelection(1);
         editor.setFocus();
@@ -293,13 +293,9 @@ class PullRequestJobsTest {
       ui(( ) -> {
         assertNotSame(tabs, tabs.getDisplay().getFocusControl());
       });
-      Browser overview = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
-      waitFor(overview, "document.querySelector('.status')", "Details are not shown");
-      if (Platform.OS.isMac()) {
-        // Keys scroll the page. The window may become inactive if another program is used during the test.
-        waitFor(( ) -> tabs.getDisplay().getFocusControl() == overview
-            || tabs.getDisplay().getActiveShell() != tabs.getShell(), "Page has no focus");
-      }
+      // Keys scroll the overview. The window may become inactive if another program is used during the test.
+      waitFor(( ) -> tabs.getDisplay().getFocusControl() == find(tabs, ScrolledColumn.class, column -> true).getBody()
+          || tabs.getDisplay().getActiveShell() != tabs.getShell(), "Overview has no focus");
       ui(( ) -> assertEquals("> Hello.java (2)", find(tabs, Tree.class, tree -> true).getSelection()[0].getText()));
       close(editor);
     }
@@ -389,27 +385,33 @@ class PullRequestJobsTest {
       });
       IEditorPart editor = waitForEditor();
       CTabFolder tabs = tabs(editor);
-      Browser page = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
-      String section = "document.getElementById('earlier-builds')";
-      waitFor(page, section + "?.textContent === '1 earlier buildLoading...'", "Number of builds is not shown");
-      assertEquals(0, earlierBuildRequests(server));
-
-      script(page, section + ".open = true");
-      waitFor(page, section + ".textContent.includes('Unable to load the builds: Server answered with HTTP 503.')",
+      ui(( ) -> {
+        ExpandableComposite section = TestControls.section(tabs, "1 earlier build");
+        assertEquals(0, earlierBuildRequests(server));
+        TestControls.toggle(section);
+        assertTrue(overviewTexts(tabs).contains("Loading..."));
+      });
+      waitFor(( ) -> overviewTexts(tabs).contains("Unable to load the builds: Server answered with HTTP 503."),
           "Error is not shown");
       // Next try
       available.set(true);
-      script(page, section + ".open = false");
-      waitFor(page, "!buildsRequested", "Error was not processed");
-      script(page, section + ".open = true");
-      waitFor(page, section + ".open && " + section + ".querySelector('a')?.textContent === 'Build #0'",
-          "Builds are not shown");
+      ui(( ) -> {
+        ExpandableComposite section = TestControls.section(tabs, "1 earlier build");
+        TestControls.toggle(section);
+        TestControls.toggle(section);
+      });
+      waitFor(( ) -> !TestControls.links(tabs, "Build #0").isEmpty(), "Builds are not shown");
       assertEquals(2, earlierBuildRequests(server));
 
       // Not loaded again
-      script(page, section + ".open = false");
-      script(page, section + ".open = true");
-      assertEquals("true", script(page, "buildsRequested"));
+      ui(( ) -> {
+        ExpandableComposite section = TestControls.section(tabs, "1 earlier build");
+        TestControls.toggle(section);
+        assertEquals(List.of(), TestControls.links(tabs, "Build #0"));
+        TestControls.toggle(section);
+        assertEquals(1, TestControls.links(tabs, "Build #0").size());
+      });
+      assertEquals(2, earlierBuildRequests(server));
       close(editor);
     }
   }
@@ -440,15 +442,11 @@ class PullRequestJobsTest {
       open(server, uri -> Optional.of(new ServerLogin("user", "token")));
       IEditorPart editor = waitForEditor();
       CTabFolder tabs = tabs(editor);
-      Browser overview = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
-      waitFor(overview, "document.querySelector('.merge')?.textContent.includes('Checking...')", "Details are not shown");
+      ui(( ) -> assertTrue(overviewTexts(tabs).contains("Checking...")));
       ui(( ) -> assertEquals(List.of("Submit Review", "Withdraw Review", "Refresh"), enabledActions(tabs)));
-      script(overview, "window.samePage = true");
 
       checked.countDown();
-      waitFor(overview, "document.querySelector('.merge').textContent.includes('Can be merged')", "Merge state is not shown");
-      // Scroll position would be lost if the page was loaded again
-      assertEquals("true", script(overview, "window.samePage"));
+      waitFor(( ) -> overviewTexts(tabs).contains("Can be merged"), "Merge state is not shown");
       ui(( ) -> assertEquals(List.of("Submit Review", "Withdraw Review", "Merge...", "Refresh"), enabledActions(tabs)));
       close(editor);
     }
@@ -516,7 +514,6 @@ class PullRequestJobsTest {
       ui(( ) -> click(tabs, "Refresh"));
       waitFor(( ) -> enabledActions(tabs).contains("Refresh"), "Details were not loaded");
       ui(( ) -> assertEquals(List.of("Submit Review", "Withdraw Review", "Refresh"), enabledActions(tabs)));
-      Browser overview = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
       waitFor(( ) -> find(tabs.getParent(), Label.class,
           label -> label.getVisible() && label.getText().contains(PullRequestServer.NEW_COMMITS)) != null, "Hint is not shown");
       UI.runWithDialog(( ) -> click(tabs, "Submit Review"), ( ) -> {
@@ -529,96 +526,16 @@ class PullRequestJobsTest {
     }
   }
 
-  @Test
-  void resizeStatus( ) throws Exception {
-    AtomicReference<String> reviewer = new AtomicReference<>("anna");
-    try (FakeServer server =
-        new FakeServer(request -> Response.ok(details().replace("\"anna\"", "\"" + reviewer.get() + "\"")))) {
-      open(server, uri -> Optional.of(new ServerLogin("user", "token")));
-      IEditorPart editor = waitForEditor();
-      CTabFolder tabs = tabs(editor);
-      ui(( ) -> tabs.getShell().setSize(1500, 600));
-      Browser page = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
-      String width = "Math.round(document.querySelector('.status').getBoundingClientRect().width)";
-      String lines = "Math.max(...[...document.querySelectorAll('.status .list td')].map(cell => cell.getClientRects().length"
-          + " && Math.round(cell.offsetHeight / 20)))";
-      waitFor(page, "document.querySelector('.status')", "Details are not shown");
-      int defaultWidth = Integer.parseInt(script(page, width));
-
-      // Wide enough for one line
-      reviewer.set("somebody with a long name (department and location)");
-      ui(( ) -> click(tabs, "Refresh"));
-      waitFor(page, "document.body.textContent.includes('somebody')", "Details were not loaded");
-      int longWidth = Integer.parseInt(script(page, width));
-      assertTrue(longWidth > defaultWidth, defaultWidth + " " + longWidth);
-      assertEquals("1", script(page, lines));
-
-      // Neither a small editor nor the divider make the lines shorter
-      ui(( ) -> tabs.getShell().setSize(1100, 600));
-      waitFor(page, "document.querySelector('.columns').clientWidth < 900", "Size was not changed");
-      assertEquals("" + longWidth, script(page, width));
-      String event = ".dispatchEvent(new MouseEvent('%s', { bubbles: true, cancelable: true,"
-          + " clientX: document.querySelector('.columns').getBoundingClientRect().right - 300 }))";
-      for (String type : List.of("mousedown", "mousemove", "mouseup")) {
-        script(page, "document.getElementById('divider')" + event.formatted(type));
-      }
-      assertEquals("" + longWidth, script(page, width));
-      assertEquals("1", script(page, lines));
-      // Kept after a refresh
-      waitFor(( ) -> PullRequestOverview.getSettings().get(PullRequestOverview.STATUS_WIDTH) != null, "Width was not stored");
-      reviewer.set("dora");
-      ui(( ) -> click(tabs, "Refresh"));
-      waitFor(page, "document.body.textContent.includes('dora')", "Details were not loaded");
-      assertEquals("300", script(page, width));
-      close(editor);
-
-      // Also used for the next pull request
-      open(server, uri -> Optional.of(new ServerLogin("user", "token")));
-      CTabFolder nextTabs = tabs(waitForEditor());
-      Browser nextPage = getInUI(( ) -> find(nextTabs, Browser.class, browser -> true));
-      waitFor(nextPage, "document.querySelector('.status')", "Details are not shown");
-      assertEquals("300", script(nextPage, width));
-
-      // Back to the default
-      script(nextPage, "document.getElementById('divider').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
-      assertNotEquals("300", script(nextPage, width));
-      waitFor(( ) -> PullRequestOverview.getSettings().getInt(PullRequestOverview.STATUS_WIDTH) == 0, "Width was not reset");
-    }
-  }
-
-  @Test
-  void mergeStatusOnOneLine( ) throws Exception {
-    JsonObject details = JsonParser.parseString(details()).getAsJsonObject();
-    JsonObject pullRequest = details.getAsJsonObject("data").getAsJsonObject("repository").getAsJsonObject("pullRequest");
-    for (String reviews : List.of("reviewRequests", "latestOpinionatedReviews", "reviews")) {
-      pullRequest.add(reviews, JsonParser.parseString("{ \"totalCount\": 0, \"nodes\": [] }"));
-    }
-    try (FakeServer server = new FakeServer(request -> Response.ok(details.toString()))) {
-      open(server, uri -> Optional.of(new ServerLogin("user", "token")));
-      CTabFolder tabs = tabs(waitForEditor());
-      ui(( ) -> tabs.getShell().setSize(1500, 800));
-      Browser page = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
-      waitFor(page, "document.querySelector('.merge')", "Details are not shown");
-      assertEquals("true", script(page, "document.querySelector('.status').textContent.includes('Reviewers 0')"));
-      assertEquals("true", script(page, "document.querySelector('.merge').offsetHeight < 30"));
-      assertEquals("true", script(page, "[...document.querySelectorAll('.status .list td')].every(cell => cell.offsetHeight < 30)"));
-      // Neither cut off nor wider than the column
-      assertEquals("true", script(page, "(status => status.scrollWidth <= status.clientWidth)(document.querySelector('.status'))"));
-    }
-  }
-
   private static int fontSize( Control control ) {
     return control.getFont().getFontData()[0].getHeight();
   }
 
   @Test
   void followFontsOfEclipse( ) throws Exception {
-    AtomicReference<String> description = new AtomicReference<>("Important");
     FontRegistry fonts = JFaceResources.getFontRegistry();
     FontData[] dialogFont = getInUI(( ) -> fonts.getFontData(JFaceResources.DIALOG_FONT));
     FontData[] textFont = getInUI(( ) -> fonts.getFontData(JFaceResources.TEXT_FONT));
-    try (FakeServer server = new FakeServer(
-        request -> Response.ok(details().replace("Important", description.get())))) {
+    try (FakeServer server = new FakeServer(request -> Response.ok(details()))) {
       open(server, uri -> Optional.of(new ServerLogin("user", "token")));
       CTabFolder tabs = tabs(waitForEditor());
       ui(( ) -> {
@@ -626,26 +543,12 @@ class PullRequestJobsTest {
         IWorkbenchPage page = PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage();
         page.setPartState(page.getActivePartReference(), IWorkbenchPage.STATE_MAXIMIZED);
       });
-      Browser overview = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
       Browser diff = getInUI(( ) -> find(tabs.getItem(1).getControl(), Browser.class, browser -> true));
-      waitFor(overview, "document.querySelector('.status')", "Details are not shown");
       waitFor(diff, "document.querySelector('td.code')", "File is not shown");
-      String size = "getComputedStyle(document.body).fontSize";
       String code = "(style => style.fontSize + ' ' + style.fontFamily)(getComputedStyle(document.querySelector('td.code')))";
-      String columns = "getComputedStyle(document.querySelector('.columns')).display";
-      String lines = "Math.max(...[...document.querySelectorAll('.merge, .status .list td')].map(cell => Math.round(cell.offsetHeight"
-          + " / parseFloat(" + size + ") / 1.5)))";
-      String defaultSize = script(overview, size);
-      assertEquals("grid 1", script(overview, columns + " + ' ' + " + lines));
+      int dialogSize = 19;
 
-      // Small screens limit the size of the window
-      waitFor(( ) -> overview.getSize().x > tabs.getShell().getSize().x * 0.9, "Editor is not maximized");
-      int width = getInUI(( ) -> overview.getSize().x);
-      waitFor(overview, "Math.abs(innerWidth - " + width + ") < 3", "Page does not have the size of the editor");
-      // Two columns need 54 times the font size, a point is 4/3 pixels except for macOS
-      int dialogSize = (int) (width / 54 * 0.9 / (Platform.OS.isMac() ? 1 : 4.0 / 3));
-
-      // Without loading the pages again
+      // Without loading the page again
       ui(( ) -> {
         fonts.put(JFaceResources.DIALOG_FONT, new FontData[] { new FontData(dialogFont[0].getName(), dialogSize, SWT.NORMAL) });
         fonts.put(JFaceResources.TEXT_FONT, new FontData[] { new FontData("Courier", 21, SWT.NORMAL) });
@@ -654,55 +557,20 @@ class PullRequestJobsTest {
         assertEquals(dialogSize, fontSize(tabs));
         assertEquals(dialogSize, fontSize(find(tabs.getParent(), Label.class, label -> label.getText().startsWith("Created by"))));
         assertEquals(21, fontSize(find(tabs.getParent(), Badge.class, badge -> true)));
+        assertEquals(21, fontSize(TestControls.links(tabs, "bbb").get(0)));
         assertEquals(dialogSize, fontSize(find(tabs.getParent(), ToolBar.class, toolBar -> true)));
         assertEquals(dialogSize, fontSize(find(tabs.getItem(1).getControl(), Link.class, link -> true)));
       });
       String unit = Platform.OS.isMac() ? "px" : "pt";
-      assertNotEquals(defaultSize, script(overview, size));
-      assertEquals(dialogSize + unit, script(overview, "document.documentElement.style.fontSize"));
+      assertEquals(dialogSize + unit, script(diff, "document.documentElement.style.fontSize"));
       assertEquals("21" + unit, script(diff, "document.documentElement.style.getPropertyValue('--code-size')"));
       assertTrue(script(diff, code).contains("Courier"), script(diff, code));
-      assertEquals("grid 1", script(overview, columns + " + ' ' + " + lines));
-
-      // Less space for two columns than with a small font
-      ui(( ) -> tabs.getShell().setSize(tabs.getShell().getSize().x * 7 / 10, 800));
-      waitFor(overview, columns + " === 'flex'", "Columns are not below each other");
-      assertEquals("true", script(overview, "document.documentElement.scrollHeight > innerHeight"));
-      assertEquals("1", script(overview, lines));
-
-      // Also for new pages
-      description.set("Changed");
-      ui(( ) -> click(tabs, "Refresh"));
-      waitFor(overview, "document.documentElement.style.fontSize === '' && document.querySelector('.status')", "Details were not loaded");
-      assertNotEquals(defaultSize, script(overview, size));
     }
     finally {
       ui(( ) -> {
         fonts.put(JFaceResources.DIALOG_FONT, dialogFont);
         fonts.put(JFaceResources.TEXT_FONT, textFont);
       });
-    }
-  }
-
-  @Test
-  void scrollColumnsSeparately( ) throws Exception {
-    String reviewer = "{ \"requestedReviewer\": { \"login\": \"anna\" } }";
-    String reviewers = IntStream.range(0, 50).mapToObj(i -> reviewer.replace("anna", "anna" + i)).collect(Collectors.joining(","));
-    try (FakeServer server = new FakeServer(
-        request -> Response.ok(details().replace(reviewer, reviewers).replace("First", "First<br>".repeat(100))))) {
-      open(server, uri -> Optional.of(new ServerLogin("user", "token")));
-      CTabFolder tabs = tabs(waitForEditor());
-      ui(( ) -> tabs.getShell().setSize(1500, 800));
-      Browser page = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
-      waitFor(page, "document.querySelector('.status')", "Details are not shown");
-      String position = "['.main', '.status'].map(column => document.querySelector(column).scrollTop) + ' ' + scrollY";
-      script(page, "[document.querySelector('.main').scrollTop = 50, scrollTo(0, 50)]");
-      assertEquals("50,0 0", script(page, position));
-      script(page, "document.querySelector('.status').scrollTop = 30");
-      assertEquals("50,30 0", script(page, position));
-      // Keys need a focused column
-      script(page, "dispatchEvent(new Event('focus'))");
-      assertEquals("main", script(page, "document.activeElement.className"));
     }
   }
 
@@ -803,15 +671,13 @@ class PullRequestJobsTest {
     try (FakeServer server = new FakeServer(request -> Response.ok(details()))) {
       open(server, uri -> Optional.of(new ServerLogin("user", "token")));
       CTabFolder tabs = tabs(waitForEditor());
-      Browser overview = getInUI(( ) -> find(tabs, Browser.class, browser -> true));
       Browser page = getInUI(( ) -> find(tabs.getItem(1).getControl(), Browser.class, browser -> true));
-      waitFor(overview, "document.querySelector('[data-thread]')", "Details are not shown");
       String shown = "document.querySelector('.thread.shown details[open]')";
       // First while another file is shown, then again for the same file
       select(tabs, 1);
       waitFor(page, "document.querySelector('td.code')?.textContent === 'added'", "File is not shown");
       for (int i = 0; i < 2; i++) {
-        script(overview, "document.querySelector('[data-thread]').click()");
+        ui(( ) -> TestControls.click(TestControls.links(tabs, "Hello.java:2").get(0)));
         waitFor(page, shown, "Comment is not shown");
         assertEquals(1, getInUI(tabs::getSelectionIndex));
         script(page, "document.querySelector('.thread.shown').classList.remove('shown')");
@@ -1199,6 +1065,10 @@ class PullRequestJobsTest {
   private void open( PullRequest pullRequest, FakeServer server, Logins logins, Runnable changeListener ) {
     ui(( ) -> PullRequestEditor.open(PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage(),
         new PullRequestSession(pullRequest, new PullRequestLoader(logins, server.uri()), changeListener), local, logins));
+  }
+
+  private static List<String> overviewTexts( CTabFolder tabs ) {
+    return TestControls.texts(tabs.getItem(0).getControl());
   }
 
   /**

@@ -12,7 +12,6 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Bui
 /**
  * Details of a pull request that are only loaded when it is opened.
  *
- * @param description Description as HTML.
  * @param headCommit Last commit of the source branch.
  * @param targetCommit Last commit of the target branch, empty if it is unknown.
  * @param myReview Review of the user or <code>null</code> if the user has neither approved nor requested changes.
@@ -23,7 +22,7 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestSummary.Bui
  * @param reviewStarted <code>true</code> if the user has collected comments that are not visible to others yet.
  * @param problems Messages about details that are missing or incomplete.
  */
-record PullRequestDetails(String description, String headCommit, String targetCommit, List<Reviewer> reviewers,
+record PullRequestDetails(RichText description, String headCommit, String targetCommit, List<Reviewer> reviewers,
     ReviewStatus myReview, Mergeability mergeability, MergeOptions mergeOptions, List<Check> checks,
     Map<String, Builds> unloadedBuilds, List<CommentThread> threads, List<Commit> commits, List<Person> people,
     boolean reviewStarted, List<String> problems) {
@@ -36,18 +35,7 @@ record PullRequestDetails(String description, String headCommit, String targetCo
   }
 
   PullRequestDetails withMergeability( Mergeability newMergeability ) {
-    return withMergeState(newMergeability, targetCommit);
-  }
-
-  /**
-   * @return <code>true</code> if at most the merge state is different.
-   */
-  boolean hasSameContent( PullRequestDetails other ) {
-    return withMergeState(other.mergeability, other.targetCommit).equals(other);
-  }
-
-  private PullRequestDetails withMergeState( Mergeability newMergeability, String newTargetCommit ) {
-    return new PullRequestDetails(description, headCommit, newTargetCommit, reviewers, myReview, newMergeability,
+    return new PullRequestDetails(description, headCommit, targetCommit, reviewers, myReview, newMergeability,
         mergeOptions, checks, unloadedBuilds, threads, commits, people, reviewStarted, problems);
   }
 
@@ -182,12 +170,34 @@ record PullRequestDetails(String description, String headCommit, String targetCo
   }
 
   /**
+   * GitHub distinguishes them when they are changed, on Bitbucket all comments are {@link #GENERAL}.
+   */
+  enum CommentKind {
+    /**
+     * Comment on the whole pull request.
+     */
+    GENERAL,
+    /**
+     * Text of a review on GitHub.
+     */
+    REVIEW,
+    /**
+     * Comment on lines or a file.
+     */
+    LINE
+  }
+
+  /**
    * @param own <code>true</code> if the user is the author.
    * @param draft <code>true</code> if the comment is not visible to others yet.
-   * @param text Text as HTML.
-   * @param source Text as Markdown.
    */
-  record Comment(String id, String author, boolean own, boolean draft, Instant created, String text, String source) {
+  record Comment(String id, CommentKind kind, String author, boolean own, boolean draft, Instant created, RichText text) {
+    /**
+     * GitHub doesn't delete submitted reviews.
+     */
+    boolean canBeDeleted( ) {
+      return own && kind != CommentKind.REVIEW;
+    }
   }
 
   /**

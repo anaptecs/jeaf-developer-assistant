@@ -95,6 +95,8 @@ final class ParsedMarkdown {
 
   private final Highlighter highlighter;
 
+  private final TextLinks textLinks;
+
   private final int[] attributes;
 
   private final List<Hidden> hidden = new ArrayList<>();
@@ -129,9 +131,10 @@ final class ParsedMarkdown {
    * @param htmlSupported <code>false</code> to show HTML tags as text.
    * @param highlighter <code>null</code> to show code in one color.
    */
-  ParsedMarkdown( String source, boolean htmlSupported, Highlighter highlighter ) {
+  ParsedMarkdown( String source, boolean htmlSupported, Highlighter highlighter, TextLinks textLinks ) {
     this.source = source;
     this.highlighter = highlighter;
+    this.textLinks = textLinks;
     attributes = new int[source.length() + 1];
     lineStarts = findLines(source);
     int count = lineStarts.length - 1;
@@ -531,6 +534,11 @@ final class ParsedMarkdown {
       while (address.find()) {
         addLink(address.start(), address.end(), address.group());
       }
+      textLinks.find(source, start, end, ( linkStart, linkEnd, target ) -> {
+        if ((attributes[linkStart] & LINK) == 0) {
+          addLink(linkStart, linkEnd, target);
+        }
+      });
     }
   }
 

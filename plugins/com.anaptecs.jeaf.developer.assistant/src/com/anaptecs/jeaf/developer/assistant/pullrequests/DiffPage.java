@@ -105,7 +105,7 @@ final class DiffPage {
         continue;
       }
       thread.comments().stream().filter(Comment::own)
-          .forEach(comment -> sources.addProperty(comment.id(), comment.source()));
+          .forEach(comment -> sources.addProperty(comment.id(), comment.text().markdown()));
       Anchor anchor = thread.anchor();
       if (!anchor.outdated() && hasLine(diff, anchor)) {
         JsonObject lineThread = new JsonObject();
@@ -174,6 +174,6 @@ final class DiffPage {
     if (comment.own()) {
       html.append(" <span class=\"actions\"><a data-act=\"edit\">Edit</a><a data-act=\"delete\">Delete</a></span>");
     }
-    html.append("<div class=\"text\">").append(PullRequestPage.withoutTargets(comment.text())).append("</div></div>");
+    html.append("<div class=\"text\">").append(PullRequestPage.withoutTargets(comment.text().html())).append("</div></div>");
   }
 }

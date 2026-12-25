@@ -79,6 +79,16 @@ class PicturesTest {
   }
 
   @Test
+  void loadsPicturesFromOtherAddresses( ) {
+    UI.run(MarkdownMode.DISPLAY, SWT.NONE, text -> {
+      text.setPictureResolver(path -> path.replace("https://example.org", address));
+      text.setMarkdown("![Picture](https://example.org/picture.png)");
+      UI.waitFor("picture", ( ) -> text.computeSize(500, SWT.DEFAULT).y >= HEIGHT);
+      assertEquals("![Picture](https://example.org/picture.png)", text.getMarkdown());
+    });
+  }
+
+  @Test
   void loadsPicturesFromTheFolder( @TempDir Path folder ) throws Exception {
     Files.write(folder.resolve("picture.png"), createPicture());
     Path subfolder = Files.createDirectory(folder.resolve("texts"));

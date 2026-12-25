@@ -26,6 +26,7 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Anc
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Check;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CheckState;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Comment;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CommentKind;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CommentThread;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Commit;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.MergeState;
@@ -145,7 +146,7 @@ class BitbucketServerTest {
 
       // HTML is shown as text and scripts are removed from links
       assertEquals("<p><strong>Important</strong> &lt;b&gt;change&lt;/b&gt;<br>\n<a rel=\"nofollow\" href=\"\">link</a></p>\n",
-          details.description());
+          details.description().html());
       assertEquals(List.of(new Reviewer("Anna", ReviewStatus.APPROVED), new Reviewer("Ben", ReviewStatus.CHANGES_REQUESTED),
           new Reviewer("Carl", ReviewStatus.PENDING)), details.reviewers());
       assertEquals(MergeState.CHECKING, details.mergeability().state());
@@ -268,7 +269,8 @@ class BitbucketServerTest {
       PullRequestDetails details = loadDetails(server);
       assertEquals(List.of("1", "2,3,4,7", "8"), details.threads().stream()
           .map(thread -> thread.comments().stream().map(Comment::id).collect(Collectors.joining(","))).toList());
-      assertEquals(new Comment("7", "Ben", true, true, Instant.ofEpochMilli(1766000000000L), "<p>Reply</p>\n", "Reply"),
+      assertEquals(new Comment("7", CommentKind.GENERAL, "Ben", true, true, Instant.ofEpochMilli(1766000000000L),
+          new RichText("Reply", "<p>Reply</p>\n")),
           details.threads().get(1).comments().get(3));
       assertEquals(new Anchor("src/B.java", Side.OLD, 3, Side.NEW, 5, false), details.threads().get(2).anchor());
       assertTrue(details.reviewStarted());
@@ -313,12 +315,12 @@ class BitbucketServerTest {
     try (FakeServer server = new FakeServer(BitbucketServerTest::answerDetails)) {
       BitbucketServer bitbucket = new BitbucketServer(new JsonClient(), server.uri());
       PullRequest pullRequest = pullRequest(server);
-      bitbucket.editComment(pullRequest, "2", "Text", LOGIN);
+      bitbucket.editComment(pullRequest, CommentKind.GENERAL, "2", "Text", LOGIN);
       bitbucket.resolve(pullRequest, "2", true, LOGIN);
       // Task
       bitbucket.resolve(pullRequest, "9", true, LOGIN);
       bitbucket.resolve(pullRequest, "9", false, LOGIN);
-      bitbucket.deleteComment(pullRequest, "2", LOGIN);
+      bitbucket.deleteComment(pullRequest, CommentKind.GENERAL, "2", LOGIN);
       assertEquals(List.of("/comments/2 {\"text\":\"Text\",\"version\":5}",
           "/comments/2 {\"threadResolved\":true,\"version\":5}", "/comments/9 {\"state\":\"RESOLVED\",\"version\":5}",
           "/comments/9 {\"state\":\"OPEN\",\"version\":5}"), changes(server, "PUT"));
@@ -385,8 +387,8 @@ class BitbucketServerTest {
   }
 
   private static Comment comment( int id, String author, String text ) {
-    return new Comment(String.valueOf(id), author, false, false, Instant.ofEpochMilli(1766000000000L),
-        "<p>" + text + "</p>\n", text);
+    return new Comment(String.valueOf(id), CommentKind.GENERAL, author, false, false,
+        Instant.ofEpochMilli(1766000000000L), new RichText(text, "<p>" + text + "</p>\n"));
   }
 
   private static PullRequestDetails loadDetails( FakeServer server ) throws Exception {

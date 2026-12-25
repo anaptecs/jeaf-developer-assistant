@@ -3,6 +3,7 @@ package com.anaptecs.jeaf.live.markdown;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import java.util.Map;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
@@ -12,7 +13,7 @@ class ParsedMarkdownTest {
    * @return Visible text with descriptions of the drawings and | as line break.
    */
   private static String show( String text, MarkdownMode mode, boolean html, Set<Integer> openSections, int... cursors ) {
-    ParsedMarkdown markdown = new ParsedMarkdown(text, html, null);
+    ParsedMarkdown markdown = new ParsedMarkdown(text, html, null, TextLinks.NONE);
     MarkdownSource source = new MarkdownSource();
     source.setText(text);
     source.hide(markdown.createHidden(mode, openSections, cursors));
@@ -29,7 +30,7 @@ class ParsedMarkdownTest {
   }
 
   private static int attributes( String text, String part ) {
-    return new ParsedMarkdown(text, true, null).attributesAt(text.indexOf(part));
+    return new ParsedMarkdown(text, true, null, TextLinks.NONE).attributesAt(text.indexOf(part));
   }
 
   @Test
@@ -82,15 +83,31 @@ class ParsedMarkdownTest {
   }
 
   @Test
+  void linksWords( ) {
+    TextLinks links = new TextLinks(Map.of("@jane", "J", "@jane-doe", "D", "#1", "1", "#12", "12"));
+    String text = "@jane-doe, **@jane** x@jane @janes `@jane` [@jane](L) #12 a/b#12 https://a.org/#1";
+    ParsedMarkdown markdown = new ParsedMarkdown(text, true, null, links);
+    assertEquals("D", markdown.linkAt(0));
+    assertEquals("J", markdown.linkAt(text.indexOf("@jane**")));
+    assertNull(markdown.linkAt(text.indexOf("@jane @")));
+    assertNull(markdown.linkAt(text.indexOf("@janes")));
+    assertNull(markdown.linkAt(text.indexOf("@jane`")));
+    assertEquals("L", markdown.linkAt(text.indexOf("@jane]")));
+    assertEquals("12", markdown.linkAt(text.indexOf("#12 a")));
+    assertNull(markdown.linkAt(text.indexOf("#12 h")));
+    assertEquals("https://a.org/#1", markdown.linkAt(text.length() - 1));
+  }
+
+  @Test
   void findsLinks( ) {
     String text = "[a *b*](https://example.com/1), https://example.com/2. <https://example.com/3>\n\n| [c](https://example.com/4) |\n| - |\n";
-    ParsedMarkdown markdown = new ParsedMarkdown(text, true, null);
+    ParsedMarkdown markdown = new ParsedMarkdown(text, true, null, TextLinks.NONE);
     assertEquals("https://example.com/1", markdown.linkAt(text.indexOf("b*")));
     assertEquals("https://example.com/2", markdown.linkAt(text.indexOf("com/2")));
     assertNull(markdown.linkAt(text.indexOf(". <")));
     assertEquals("https://example.com/3", markdown.linkAt(text.indexOf("com/3")));
     assertEquals("https://example.com/4", markdown.linkAt(text.indexOf("c](")));
-    assertNull(new ParsedMarkdown("`https://example.com`", true, null).linkAt(5));
+    assertNull(new ParsedMarkdown("`https://example.com`", true, null, TextLinks.NONE).linkAt(5));
   }
 
   @Test
@@ -103,7 +120,7 @@ class ParsedMarkdownTest {
     assertEquals("{Logo} text", display("<img src=\"https://example.com/logo.png\" width=\"20\" alt=\"Logo\"> text"));
     assertEquals("only text", display("<unknown-tag a='>'>only text</unknown-tag>"));
     String link = "<a href=\"https://example.com/?a=1&amp;b=2\">x</a>";
-    assertEquals("https://example.com/?a=1&b=2", new ParsedMarkdown(link, true, null).linkAt(link.indexOf("x</")));
+    assertEquals("https://example.com/?a=1&b=2", new ParsedMarkdown(link, true, null, TextLinks.NONE).linkAt(link.indexOf("x</")));
   }
 
   @Test
@@ -118,7 +135,7 @@ class ParsedMarkdownTest {
     assertEquals("a||{collapsed}Title||b", display(text));
     assertEquals("a||{expanded}Title||Hidden text||b", show(text, MarkdownMode.DISPLAY, true, Set.of(text.indexOf("<details"))));
     String open = "<details open><summary>Title</summary>x</details>";
-    assertEquals(Set.of(0), new ParsedMarkdown(open, true, null).initiallyOpenSections());
+    assertEquals(Set.of(0), new ParsedMarkdown(open, true, null, TextLinks.NONE).initiallyOpenSections());
     assertEquals("Without title", display("<details>\n\nWithout title\n\n</details>"));
   }
 

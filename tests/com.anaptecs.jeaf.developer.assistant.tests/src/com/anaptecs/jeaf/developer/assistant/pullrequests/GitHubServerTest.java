@@ -29,6 +29,7 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Anc
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Check;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CheckState;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Comment;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CommentKind;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CommentThread;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Commit;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.MergeState;
@@ -53,7 +54,7 @@ class GitHubServerTest {
       { "data": { "viewer": { "login": "ben" }, "repository": {
         "viewerDefaultMergeMethod": "SQUASH", "mergeCommitAllowed": true, "squashMergeAllowed": true,
         "rebaseMergeAllowed": false, "deleteBranchOnMerge": false, "pullRequest": {
-        "createdAt": "2026-12-19T08:00:00Z", "bodyHTML": "<p><b>Important</b> change</p>", "state": "OPEN",
+        "createdAt": "2026-12-19T08:00:00Z", "body": "**Important** change", "bodyHTML": "<p><b>Important</b> change</p>", "state": "OPEN",
         "headRefOid": "abcdef", "baseRef": { "target": { "oid": "fedcba" } }, "headRepository": { "viewerPermission": "WRITE" },
         "mergeHeadline": "Merge pull request #7", "mergeBody": "Title", "squashHeadline": "Title (#7)", "squashBody": "",
         "mergeable": "MERGEABLE", "mergeStateStatus": "BLOCKED",
@@ -62,12 +63,13 @@ class GitHubServerTest {
           { "state": "APPROVED", "author": { "login": "anna" } },
           { "state": "CHANGES_REQUESTED", "author": { "login": "ben" } } ] },
         "reviews": { "totalCount": 3, "nodes": [
-          { "state": "COMMENTED", "bodyHTML": "", "createdAt": "2026-12-20T10:00:00Z", "author": { "login": "jane" } },
-          { "state": "COMMENTED", "bodyHTML": "", "createdAt": "2026-12-20T10:00:00Z", "author": { "login": "ben" } },
-          { "state": "COMMENTED", "bodyHTML": "<p>Last</p>", "createdAt": "2026-12-21T10:00:00Z",
-            "author": { "login": "carl" } } ] },
+          { "id": "R1", "state": "COMMENTED", "body": "", "bodyHTML": "", "createdAt": "2026-12-20T10:00:00Z", "author": { "login": "jane" } },
+          { "id": "R2", "state": "COMMENTED", "body": "", "bodyHTML": "", "createdAt": "2026-12-20T10:00:00Z", "author": { "login": "ben" } },
+          { "id": "R3", "state": "COMMENTED", "body": "Last", "bodyHTML": "<p>Last</p>", "createdAt": "2026-12-21T10:00:00Z",
+            "viewerDidAuthor": false, "author": { "login": "carl" } } ] },
         "comments": { "totalCount": 1, "nodes": [
-          { "bodyHTML": "<p>First</p>", "createdAt": "2026-12-19T09:00:00Z", "author": null } ] },
+          { "id": "I1", "body": "First", "bodyHTML": "<p>First</p>", "createdAt": "2026-12-19T09:00:00Z",
+            "viewerDidAuthor": false, "author": null } ] },
         "reviewThreads": { "totalCount": 1, "nodes": [
           { "id": "T1", "isResolved": true, "isOutdated": false, "path": "src/A.java", "line": 12, "startLine": 12,
             "originalLine": 10, "originalStartLine": 10, "diffSide": "RIGHT", "startDiffSide": null,
@@ -260,7 +262,7 @@ class GitHubServerTest {
       PullRequestDetails details = loadDetails(server);
 
       assertTrue(server.requests.get(0).body().contains("\"owner\":\"anaptecs\",\"name\":\"a\",\"number\":7"));
-      assertEquals("<p><b>Important</b> change</p>", details.description());
+      assertEquals(new RichText("**Important** change", "<p><b>Important</b> change</p>"), details.description());
       // Review of "anna" was requested again, replies of the author don't count
       assertEquals(List.of(new Reviewer("anna", ReviewStatus.PENDING), new Reviewer("ben", ReviewStatus.CHANGES_REQUESTED),
           new Reviewer("carl", ReviewStatus.COMMENTED), new Reviewer("Team", ReviewStatus.PENDING)), details.reviewers());
@@ -274,12 +276,16 @@ class GitHubServerTest {
           details.checks());
       // Sorted by date
       assertEquals(List.of("1", "2:resolved", "1"), details.threads().stream().map(thread -> thread.comments().size() + (thread.resolved() ? ":resolved" : "")).toList());
-      assertEquals(new Comment("", "ghost", false, false, Instant.parse("2026-12-19T09:00:00Z"), "<p>First</p>", ""),
+      assertEquals(new Comment("I1", CommentKind.GENERAL, "ghost", false, false, Instant.parse("2026-12-19T09:00:00Z"),
+          new RichText("First", "<p>First</p>")),
           details.threads().get(0).comments().get(0));
       assertEquals(new CommentThread("T1", new Anchor("src/A.java", Side.NEW, 12, Side.NEW, 12, false), true,
-          List.of(new Comment("C1", "ben", true, false, Instant.parse("2026-12-20T09:00:00Z"), "<p>Why?</p>", "Why?"),
-              new Comment("C2", "jane", false, false, Instant.parse("2026-12-20T10:00:00Z"), "<p>Fixed</p>", "Fixed"))),
+          List.of(new Comment("C1", CommentKind.LINE, "ben", true, false, Instant.parse("2026-12-20T09:00:00Z"),
+              new RichText("Why?", "<p>Why?</p>")),
+              new Comment("C2", CommentKind.LINE, "jane", false, false, Instant.parse("2026-12-20T10:00:00Z"),
+                  new RichText("Fixed", "<p>Fixed</p>")))),
           details.threads().get(1));
+      assertEquals(CommentKind.REVIEW, details.threads().get(2).comments().get(0).kind());
       // Neither the team nor the deleted account
       assertEquals(List.of("jane", "anna", "ben", "carl"), details.people().stream().map(Person::login).toList());
       assertFalse(details.reviewStarted());
@@ -390,9 +396,15 @@ class GitHubServerTest {
     assertEquals(List.of(reply + "\"PENDING\"}"),
         changeWithReview(server -> server.reply(PULL_REQUEST, "T1", "Text", true, LOGIN)));
     assertEquals(List.of("updatePullRequestReviewComment {\"pullRequestReviewCommentId\":\"C1\",\"body\":\"Text\"}"),
-        change(server -> server.editComment(PULL_REQUEST, "C1", "Text", LOGIN), "CLEAN", null, null));
+        change(server -> server.editComment(PULL_REQUEST, CommentKind.LINE, "C1", "Text", LOGIN), "CLEAN", null, null));
+    assertEquals(List.of("updateIssueComment {\"id\":\"I1\",\"body\":\"Text\"}"),
+        change(server -> server.editComment(PULL_REQUEST, CommentKind.GENERAL, "I1", "Text", LOGIN), "CLEAN", null, null));
+    assertEquals(List.of("updatePullRequestReview {\"pullRequestReviewId\":\"R1\",\"body\":\"Text\"}"),
+        change(server -> server.editComment(PULL_REQUEST, CommentKind.REVIEW, "R1", "Text", LOGIN), "CLEAN", null, null));
     assertEquals(List.of("deletePullRequestReviewComment {\"id\":\"C1\"}"),
-        change(server -> server.deleteComment(PULL_REQUEST, "C1", LOGIN), "CLEAN", null, null));
+        change(server -> server.deleteComment(PULL_REQUEST, CommentKind.LINE, "C1", LOGIN), "CLEAN", null, null));
+    assertEquals(List.of("deleteIssueComment {\"id\":\"I1\"}"),
+        change(server -> server.deleteComment(PULL_REQUEST, CommentKind.GENERAL, "I1", LOGIN), "CLEAN", null, null));
     assertEquals(List.of("resolveReviewThread {\"threadId\":\"T1\"}"),
         change(server -> server.resolve(PULL_REQUEST, "T1", true, LOGIN), "CLEAN", null, null));
     assertEquals(List.of("unresolveReviewThread {\"threadId\":\"T1\"}"),

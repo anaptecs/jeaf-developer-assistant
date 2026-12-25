@@ -7,8 +7,10 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -98,7 +100,7 @@ public final class MarkdownText extends StyledText {
 
   private MarkdownMode mode;
 
-  private ParsedMarkdown markdown = new ParsedMarkdown("", true, null);
+  private ParsedMarkdown markdown = new ParsedMarkdown("", true, null, TextLinks.NONE);
 
   private Set<Integer> openSections = new HashSet<>();
 
@@ -109,6 +111,8 @@ public final class MarkdownText extends StyledText {
   private boolean htmlSupported = true;
 
   private boolean undoSupported = true;
+
+  private TextLinks textLinks = TextLinks.NONE;
 
   private final VerifyKeyListener keyListener = this::handleKey;
 
@@ -356,6 +360,25 @@ public final class MarkdownText extends StyledText {
     parse();
     openSections = new HashSet<>(markdown.initiallyOpenSections());
     refresh(true);
+  }
+
+  /**
+   * @param links Words that are shown as links with their addresses, for example names of users. They have no effect in code.
+   */
+  public void setTextLinks( Map<String, String> links ) {
+    checkWidget();
+    textLinks = new TextLinks(links);
+    parse();
+    refresh(true);
+  }
+
+  /**
+   * @param resolver Returns the address from which a picture is loaded, for example if it is only available with a temporary
+   *        address. Pictures that are already loaded don't change.
+   */
+  public void setPictureResolver( UnaryOperator<String> resolver ) {
+    checkWidget();
+    pictures.setResolver(resolver);
   }
 
   /**
@@ -644,7 +667,7 @@ public final class MarkdownText extends StyledText {
   // Display
 
   private void parse( ) {
-    markdown = new ParsedMarkdown(source.toString(), htmlSupported, theme.getHighlighter());
+    markdown = new ParsedMarkdown(source.toString(), htmlSupported, theme.getHighlighter(), textLinks);
     changed = false;
   }
 
@@ -700,8 +723,10 @@ public final class MarkdownText extends StyledText {
   private void createTheme( ) {
     theme = new MarkdownTheme(this);
     setFont(theme.getFont(0));
-    int margin = compact ? 0 : indent == 0 ? theme.getEm() / 3 : theme.getEm();
-    setMargins(margin, margin, margin, margin);
+    if (!compact) {
+      int margin = indent == 0 ? theme.getEm() / 3 : theme.getEm();
+      setMargins(margin, margin, margin, margin);
+    }
     // Lines are only changed if they differ from this value
     setIndent(indent * theme.getEm());
     setWrapIndent(indent * theme.getEm());
