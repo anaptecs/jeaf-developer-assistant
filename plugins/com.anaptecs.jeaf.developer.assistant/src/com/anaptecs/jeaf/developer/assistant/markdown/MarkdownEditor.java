@@ -13,13 +13,10 @@ import org.eclipse.core.runtime.ILog;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.jface.action.IAction;
-import org.eclipse.jface.action.ToolBarManager;
 import org.eclipse.jface.commands.ActionHandler;
 import org.eclipse.jface.dialogs.ErrorDialog;
 import org.eclipse.jface.dialogs.IDialogSettings;
 import org.eclipse.jface.dialogs.MessageDialog;
-import org.eclipse.jface.layout.GridDataFactory;
-import org.eclipse.jface.layout.GridLayoutFactory;
 import org.eclipse.jface.text.BadLocationException;
 import org.eclipse.jface.text.IDocument;
 import org.eclipse.jface.text.IFindReplaceTarget;
@@ -55,7 +52,6 @@ import org.osgi.framework.FrameworkUtil;
 
 import com.anaptecs.jeaf.live.markdown.MarkdownMode;
 import com.anaptecs.jeaf.live.markdown.MarkdownText;
-import com.anaptecs.jeaf.live.markdown.ToggleSourceAction;
 
 /**
  * Editor for Markdown files with live editing. Files are loaded and saved in the same way as in the text editors of Eclipse.
@@ -362,14 +358,7 @@ public final class MarkdownEditor extends EditorPart implements IGotoMarker {
 
   @Override
   public void createPartControl( Composite parent ) {
-    Composite content = new Composite(parent, SWT.NONE);
-    GridLayoutFactory.fillDefaults().spacing(0, 0).applyTo(content);
-    ToolBarManager toolBar = new ToolBarManager(SWT.FLAT);
-    GridDataFactory.swtDefaults().align(SWT.END, SWT.CENTER).applyTo(toolBar.createControl(content));
-    text = new MarkdownText(content, SWT.V_SCROLL, getLastMode());
-    GridDataFactory.fillDefaults().grab(true, true).applyTo(text);
-    toolBar.add(new ToggleSourceAction(text));
-    toolBar.update(false);
+    text = new MarkdownText(parent, SWT.V_SCROLL, getLastMode());
     text.setUndoSupported(false);
     MarkdownLinks links = new MarkdownLinks(this, text);
     text.setLinkHandler(links::open);

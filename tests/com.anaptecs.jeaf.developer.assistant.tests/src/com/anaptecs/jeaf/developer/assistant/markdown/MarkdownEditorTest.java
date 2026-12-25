@@ -41,8 +41,6 @@ import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.MenuItem;
 import org.eclipse.swt.widgets.Shell;
-import org.eclipse.swt.widgets.ToolBar;
-import org.eclipse.swt.widgets.ToolItem;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.PlatformUI;
@@ -167,17 +165,6 @@ class MarkdownEditorTest {
       }
     }
     throw new AssertionError("No button " + text);
-  }
-
-  private static ToolItem sourceButton( MarkdownEditor editor ) {
-    ToolBar toolBar = (ToolBar) editor.getText().getParent().getChildren()[0];
-    assertEquals(1, toolBar.getItemCount());
-    return toolBar.getItem(0);
-  }
-
-  private static void press( ToolItem button ) {
-    button.setSelection(!button.getSelection());
-    button.notifyListeners(SWT.Selection, new Event());
   }
 
   @Test
@@ -351,14 +338,11 @@ class MarkdownEditorTest {
     IFile other = createFile("other.md", "Other **bold** text\n");
     UI.run(( ) -> {
       MarkdownEditor editor = open(file);
-      ToolItem button = sourceButton(editor);
-      assertFalse(button.getSelection());
-      press(button);
-      assertTrue(button.getSelection());
+      editor.getText().toggleSource();
       assertEquals(MarkdownMode.SOURCE, editor.getText().getMode());
       MarkdownEditor otherEditor = open(other);
       assertEquals("Other **bold** text\n", otherEditor.getText().getText());
-      press(sourceButton(otherEditor));
+      otherEditor.getText().toggleSource();
       // Editors that are already open don't change
       assertEquals(MarkdownMode.SOURCE, editor.getText().getMode());
       page().closeEditor(editor, false);
@@ -374,11 +358,11 @@ class MarkdownEditorTest {
       try {
         MarkdownEditor editor = open(file);
         assertEquals(MarkdownMode.DISPLAY, editor.getText().getMode());
-        assertFalse(sourceButton(editor).getEnabled());
+        assertTrue(openMenu(editor.getText(), 0).containsAll(List.of("(Paste)", "(Show Markdown Source)")));
         assertTrue(path(file).toFile().setWritable(true));
         editor.checkFile();
         assertEquals(MarkdownMode.LIVE, editor.getText().getMode());
-        assertTrue(sourceButton(editor).getEnabled());
+        assertTrue(openMenu(editor.getText(), 0).containsAll(List.of("Paste", "Show Markdown Source")));
       }
       finally {
         path(file).toFile().setWritable(true);
@@ -426,9 +410,9 @@ class MarkdownEditorTest {
       menuItem(text, "Open Link").notifyListeners(SWT.Selection, new Event());
       assertEquals(text.getMarkdown().indexOf("# Title"), text.getMarkdownSelection().x);
       openMenu(text, 0);
+      assertFalse(menuItem(text, "Show Markdown Source").getSelection());
       menuItem(text, "Show Markdown Source").notifyListeners(SWT.Selection, new Event());
       assertEquals(MarkdownMode.SOURCE, text.getMode());
-      assertTrue(sourceButton(editor).getSelection());
       openMenu(text, 0);
       assertTrue(menuItem(text, "Show Markdown Source").getSelection());
     });
