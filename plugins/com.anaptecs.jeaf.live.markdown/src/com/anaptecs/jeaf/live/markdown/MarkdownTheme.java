@@ -53,6 +53,8 @@ final class MarkdownTheme {
 
   private final Color codeBackground;
 
+  private final Color errorColor;
+
   private final int em;
 
   private final int ascent;
@@ -69,6 +71,7 @@ final class MarkdownTheme {
     muted = mix(0.5);
     lineColor = mix(0.2);
     codeBackground = mix(0.06);
+    errorColor = JFaceColors.getErrorText(control.getDisplay());
     GC gc = new GC(control);
     gc.setFont(getFont(0));
     FontMetrics metrics = gc.getFontMetrics();
@@ -200,6 +203,11 @@ final class MarkdownTheme {
     style.strikeout = !marker && (attributes & TextAttributes.STRIKETHROUGH) != 0;
     if ((attributes & TextAttributes.CODE) != 0 && !marker) {
       style.background = codeBackground;
+    }
+    if ((attributes & TextAttributes.MISSPELLED) != 0) {
+      style.underline = true;
+      style.underlineStyle = SWT.UNDERLINE_SQUIGGLE;
+      style.underlineColor = errorColor;
     }
   }
 

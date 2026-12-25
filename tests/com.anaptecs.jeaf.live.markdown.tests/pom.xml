@@ -26,11 +26,16 @@
 				<version>${tycho.version}</version>
 				<configuration>
 					<dependency-resolution>
-						<!-- Test runtime: Eclipse platform and TM4E for the colors of code -->
+						<!-- Test runtime: Eclipse platform, Java tools for the spell checker and TM4E for the colors of code -->
 						<extraRequirements>
 							<requirement>
 								<type>eclipse-feature</type>
 								<id>org.eclipse.platform</id>
+								<versionRange>0.0.0</versionRange>
+							</requirement>
+							<requirement>
+								<type>eclipse-feature</type>
+								<id>org.eclipse.jdt</id>
 								<versionRange>0.0.0</versionRange>
 							</requirement>
 							<requirement>

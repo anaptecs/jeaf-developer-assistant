@@ -395,6 +395,27 @@ class MarkdownEditorTest {
   }
 
   @Test
+  void correctsSpelling( ) throws Exception {
+    IFile file = createFile("spelling.md", "Some **wrod**\n");
+    UI.run(( ) -> {
+      MarkdownEditor editor = open(file);
+      MarkdownText text = editor.getText();
+      text.setSize(600, 400);
+      int offset = text.getText().indexOf("wrod");
+      waitFor("spell check", ( ) -> openMenu(text, offset).get(0).equals("word"));
+      assertTrue(openMenu(text, offset).containsAll(List.of("Add to Dictionary", "Paste")));
+      assertFalse(openMenu(text, 0).contains("Add to Dictionary"));
+      openMenu(text, offset);
+      menuItem(text, "word").notifyListeners(SWT.Selection, new Event());
+      assertEquals("Some **word**\n", text.getMarkdown());
+      assertTrue(editor.isDirty());
+      editor.getUndo().run();
+      assertEquals("Some **wrod**\n", text.getMarkdown());
+      assertFalse(editor.isDirty());
+    });
+  }
+
+  @Test
   void contextMenu( ) throws Exception {
     IFile file = createFile("test.md", "Some text\n\n[Link](#title)\n\n# Title\n");
     UI.run(( ) -> {

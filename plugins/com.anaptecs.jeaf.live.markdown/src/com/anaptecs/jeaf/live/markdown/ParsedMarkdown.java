@@ -60,6 +60,11 @@ final class ParsedMarkdown {
 
   private static final Pattern WEB_ADDRESS = Pattern.compile("(?i)\\bhttps?://[^\\s<>\"]*[^\\s<>\"'.,:;!?*_~)\\]]");
 
+  /**
+   * Parts of normal text without words: names after an @, mail addresses and symbols like &amp;nbsp;.
+   */
+  private static final Pattern NO_WORDS = Pattern.compile("[\\p{L}\\p{N}_.+-]*@[\\p{L}\\p{N}_./-]*|&#?\\w+;|[<&]");
+
   private static final Pattern TASK = Pattern.compile("\\[[ xX]](?= |$)");
 
   private static final String ESCAPABLE = "\\`*_{}[]()#+-.!|<>~\"'$%&,/:;=?@^";
@@ -96,6 +101,8 @@ final class ParsedMarkdown {
   private final Highlighter highlighter;
 
   private final TextLinks textLinks;
+
+  private final Node document;
 
   private final int[] attributes;
 
@@ -143,7 +150,8 @@ final class ParsedMarkdown {
     codeLine = new boolean[count];
     prefixEnd = Arrays.copyOf(lineStarts, count);
     html = htmlSupported ? new HtmlTags(this) : null;
-    visit(PARSER.parse(source), 0);
+    document = PARSER.parse(source);
+    visit(document, 0);
     if (html != null) {
       html.finish();
     }
@@ -163,6 +171,44 @@ final class ParsedMarkdown {
 
   String getSource( ) {
     return source;
+  }
+
+  /**
+   * @return Text with the same length as the source that only contains the words of the author. Everything else is replaced by
+   *         blanks, for example code, links and names of users.
+   */
+  String getPlainText( ) {
+    char[] result = source.toCharArray();
+    for (int i = 0; i < result.length; i++) {
+      result[i] = result[i] == '\n' ? '\n' : ' ';
+    }
+    copyText(document, result);
+    for (int i = 0; i < result.length; i++) {
+      if ((attributes[i] & LINK) != 0) {
+        result[i] = ' ';
+      }
+    }
+    for (Pattern pattern : List.of(WEB_ADDRESS, NO_WORDS)) {
+      Matcher matcher = pattern.matcher(new String(result));
+      while (matcher.find()) {
+        Arrays.fill(result, matcher.start(), matcher.end(), ' ');
+      }
+    }
+    return new String(result);
+  }
+
+  private void copyText( Node node, char[] result ) {
+    if (node instanceof Link || node instanceof Image) {
+      return;
+    }
+    if (node instanceof Text) {
+      for (SourceSpan span : node.getSourceSpans()) {
+        source.getChars(span.getInputIndex(), end(span), result, span.getInputIndex());
+      }
+    }
+    for (Node child = node.getFirstChild(); child != null; child = child.getNext()) {
+      copyText(child, result);
+    }
   }
 
   int lineAt( int offset ) {

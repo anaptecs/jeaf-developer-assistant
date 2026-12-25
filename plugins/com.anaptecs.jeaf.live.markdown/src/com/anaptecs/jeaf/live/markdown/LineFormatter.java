@@ -1,6 +1,7 @@
 package com.anaptecs.jeaf.live.markdown;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -33,15 +34,17 @@ final class LineFormatter {
    * Everything that is needed to find out how a character looks.
    *
    * @param openSections Sections that are not collapsed.
+   * @param misspelled Offsets of misspelled words.
    * @param cursors Offsets of both ends of the selection, empty if there is no cursor.
    */
-  record State( ParsedMarkdown markdown, MarkdownSource source, MarkdownMode mode, Set<Integer> openSections, int... cursors ) {
+  record State( ParsedMarkdown markdown, MarkdownSource source, MarkdownMode mode, Set<Integer> openSections, BitSet misspelled,
+      int... cursors ) {
     private Drawing drawingAt( int offset ) {
       return markdown.drawingAt(offset, mode, openSections, cursors);
     }
 
     private int attributesAt( int offset ) {
-      int attributes = markdown.attributesAt(offset);
+      int attributes = markdown.attributesAt(offset) | (misspelled.get(offset) ? TextAttributes.MISSPELLED : 0);
       return mode == MarkdownMode.SOURCE ? attributes & ~TextAttributes.HEADING | TextAttributes.TABLE : attributes;
     }
   }
