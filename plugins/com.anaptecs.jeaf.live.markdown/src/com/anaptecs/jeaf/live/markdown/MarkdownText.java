@@ -9,7 +9,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletionStage;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -107,6 +109,13 @@ public final class MarkdownText extends StyledText {
   private LanguageField languageField;
 
   private Consumer<String> linkHandler = this::openWebPage;
+
+  /**
+   * <code>null</code> if pictures can't be pasted.
+   */
+  private Function<byte[], CompletionStage<String>> pictureStore;
+
+  private int storedPictures;
 
   private boolean htmlSupported = true;
 
@@ -245,6 +254,14 @@ public final class MarkdownText extends StyledText {
     checkWidget();
     endComposition();
     String inserted = withUnixLineBreaks(text);
+    remember(offset, offset + length, inserted);
+    replaceSource(offset, length, inserted);
+  }
+
+  /**
+   * The cursor and the selection stay at the same text.
+   */
+  private void replaceSource( int offset, int length, String inserted ) {
     int[] cursors = getSourceCursors();
     for (int i = 0; i < cursors.length; i++) {
       if (cursors[i] >= offset + length && cursors[i] > offset) {
@@ -254,7 +271,6 @@ public final class MarkdownText extends StyledText {
         cursors[i] = offset + Math.min(cursors[i] - offset, inserted.length());
       }
     }
-    remember(offset, offset + length, inserted);
     replaceSource(offset, offset + length, inserted, cursors[0], cursors[1]);
   }
 
@@ -379,6 +395,17 @@ public final class MarkdownText extends StyledText {
   public void setPictureResolver( UnaryOperator<String> resolver ) {
     checkWidget();
     pictures.setResolver(resolver);
+  }
+
+  /**
+   * Allows to paste pictures.
+   *
+   * @param store Receives a picture as PNG and returns its address. The result has to be completed in the UI thread. If it
+   *        fails, the picture is removed from the text without a message.
+   */
+  public void setPictureStore( Function<byte[], CompletionStage<String>> store ) {
+    checkWidget();
+    pictureStore = store;
   }
 
   /**
@@ -918,6 +945,62 @@ public final class MarkdownText extends StyledText {
       Clipboard clipboard = new Clipboard(getDisplay());
       clipboard.setContents(new Object[] { text }, new Transfer[] { TextTransfer.getInstance() });
       clipboard.dispose();
+    }
+  }
+
+  /**
+   * If there is no text in the clipboard, a picture is pasted.
+   *
+   * @see #setPictureStore(Function)
+   */
+  @Override
+  public void paste( ) {
+    checkWidget();
+    byte[] picture = pictureStore == null || !getEditable() ? null : ClipboardPicture.get(getDisplay());
+    if (picture == null) {
+      super.paste();
+    }
+    else {
+      insertPicture(picture);
+    }
+  }
+
+  /**
+   * Replaces the selection by a picture. A placeholder is shown until it is stored.
+   *
+   * @see #setPictureStore(Function)
+   */
+  public void insertPicture( byte[] png ) {
+    checkWidget();
+    endComposition();
+    storedPictures++;
+    String placeholder = "[Uploading picture " + storedPictures + "...]";
+    Point selection = getMarkdownSelection();
+    replaceSourceAsEdit(selection.x, selection.x + selection.y, placeholder, selection.x + placeholder.length());
+    showSelection();
+    pictureStore.apply(png).whenComplete(( address, error ) -> {
+      if (!isDisposed()) {
+        pictureStored(placeholder, png, error == null ? address : null);
+      }
+    });
+  }
+
+  /**
+   * @param address <code>null</code> if the picture could not be stored.
+   */
+  private void pictureStored( String placeholder, byte[] png, String address ) {
+    endComposition();
+    String text = "";
+    if (address != null) {
+      pictures.put(address, png);
+      text = "![Screenshot](" + address + ")";
+    }
+    // It may have been moved or deleted in the meantime
+    int offset = source.toString().indexOf(placeholder);
+    history.substitute(offset, placeholder, text);
+    if (offset >= 0) {
+      replaceSource(offset, placeholder.length(), text);
+      showSelection();
     }
   }
 

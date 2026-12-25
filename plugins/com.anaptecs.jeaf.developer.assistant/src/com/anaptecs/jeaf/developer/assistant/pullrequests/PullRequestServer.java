@@ -72,6 +72,14 @@ interface PullRequestServer {
     throws IOException, InterruptedException;
 
   /**
+   * Stores a picture for a comment. It can't be deleted.
+   *
+   * @return Address of the picture.
+   */
+  String uploadPicture( PullRequest pullRequest, byte[] png, ServerLogin login )
+    throws IOException, InterruptedException;
+
+  /**
    * Changes the review of the user. Except when the review is withdrawn, collected comments are published.
    *
    * @param headCommit Commit that was shown to the user. Newer commits must not be reviewed without being noticed.

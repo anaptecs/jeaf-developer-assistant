@@ -20,6 +20,7 @@ import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 
+import com.anaptecs.jeaf.developer.assistant.pullrequests.FakeServer.Request;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.FakeServer.Response;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.BranchDeletion;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeMethod;
@@ -409,6 +410,47 @@ class GitHubServerTest {
         change(server -> server.resolve(PULL_REQUEST, "T1", true, LOGIN), "CLEAN", null, null));
     assertEquals(List.of("unresolveReviewThread {\"threadId\":\"T1\"}"),
         change(server -> server.resolve(PULL_REQUEST, "T1", false, LOGIN), "CLEAN", null, null));
+  }
+
+  /**
+   * Simulates a repository in which the user has write access.
+   */
+  static Response upload( Request request ) {
+    return request.resource().startsWith("/user-attachments/") ? new Response(201, "{\"url\":\"https://example.org/1\"}")
+        : permission("WRITE");
+  }
+
+  private static Response permission( String permission ) {
+    return Response.ok("{\"data\":{\"repository\":{\"databaseId\":42,\"viewerPermission\":\"" + permission + "\"}}}");
+  }
+
+  @Test
+  void screenshots( ) throws Exception {
+    byte[] png = "PNG".getBytes();
+    try (FakeServer server = new FakeServer(GitHubServerTest::upload)) {
+      GitHubServer gitHub = new GitHubServer(new JsonClient(), server.uri());
+      assertEquals("https://example.org/1", gitHub.uploadPicture(PULL_REQUEST, png, LOGIN));
+      assertEquals(new Request("POST",
+          "/user-attachments/assets?name=screenshot.png&content_type=image/png&repository_id=42", LOGIN.asBearer(), "PNG"),
+          server.requests.get(1));
+      assertEquals("GitHub only accepts screenshots up to 10 MB.",
+          assertThrows(IOException.class, ( ) -> gitHub.uploadPicture(PULL_REQUEST, new byte[10_000_001], LOGIN)).getMessage());
+      assertEquals(2, server.requests.size());
+    }
+    try (FakeServer server = new FakeServer(request -> permission("READ"))) {
+      assertEquals("Without write access to the repository, screenshots can only be added on the website.",
+          uploadError(server));
+      assertEquals(1, server.requests.size());
+    }
+    try (FakeServer server = new FakeServer(request -> request.resource().startsWith("/user-attachments/")
+        ? new Response(422, "{\"message\":\"Not allowed\"}") : permission("ADMIN"))) {
+      assertEquals("Server answered with HTTP 422: Not allowed", uploadError(server));
+    }
+  }
+
+  private static String uploadError( FakeServer server ) {
+    return assertThrows(IOException.class, ( ) -> new GitHubServer(new JsonClient(), server.uri())
+        .uploadPicture(PULL_REQUEST, "PNG".getBytes(), LOGIN)).getMessage();
   }
 
   @Test

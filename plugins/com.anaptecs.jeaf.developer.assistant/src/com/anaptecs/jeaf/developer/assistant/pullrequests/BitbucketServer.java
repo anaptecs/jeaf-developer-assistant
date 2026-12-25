@@ -247,6 +247,14 @@ final class BitbucketServer implements PullRequestServer {
     return toMergeability(client.get(URI.create(server + API + resource(pullRequest) + "/merge"), login.asBasic()));
   }
 
+  /**
+   * The REST API doesn't support it.
+   */
+  @Override
+  public String uploadPicture( PullRequest pullRequest, byte[] png, ServerLogin login ) throws IOException {
+    throw new IOException("On Bitbucket, screenshots can only be added on the website.");
+  }
+
   @Override
   public void addComment( PullRequest pullRequest, String headCommit, NewComment comment, ServerLogin login )
     throws IOException, InterruptedException {

@@ -123,6 +123,19 @@ final class Pictures {
   }
 
   /**
+   * Shows a picture that is already known, without loading it.
+   */
+  void put( String path, byte[] content ) {
+    Entry entry = new Entry();
+    Entry oldEntry = entries.put(path, entry);
+    if (oldEntry != null && oldEntry.image != null) {
+      oldEntry.image.dispose();
+    }
+    CompletableFuture.supplyAsync(( ) -> decode(content))
+        .whenComplete(( data, error ) -> finish(path, entry, data, error));
+  }
+
+  /**
    * @return <code>null</code> if there is no problem.
    */
   String getProblem( String path ) {

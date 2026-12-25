@@ -7,19 +7,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyleRange;
+import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
+import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
+import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.MenuItem;
 import org.eclipse.ui.PlatformUI;
 import org.junit.jupiter.api.Test;
 
 import com.anaptecs.jeaf.developer.assistant.UI;
+import com.anaptecs.jeaf.developer.assistant.pullrequests.FakeServer.Request;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.FakeServer.Response;
 import com.anaptecs.jeaf.live.markdown.MarkdownMode;
 import com.anaptecs.jeaf.live.markdown.MarkdownText;
@@ -31,15 +38,25 @@ class ReviewDialogTest {
   private static final String COMMENT = "Some **bold** <b>text</b>";
 
   private static void open( ServerType serverType, Consumer<MarkdownText> test ) throws Exception {
+    open(serverType, request -> Response.ok(GitHubServerTest.DETAILS), test);
+  }
+
+  /**
+   * @param uploads Answers the requests for screenshots.
+   */
+  private static void open( ServerType serverType, Function<Request, Response> uploads, Consumer<MarkdownText> test )
+    throws Exception {
     PullRequest pullRequest = new PullRequest(new RemoteRepository(serverType, URI.create("https://git.example.org"), "team", "jobs"),
         1, "Title", "jane", "feature/x", "main", "", "", Instant.EPOCH, false, false, "https://git.example.org/pr/1", false,
         false, Instant.EPOCH, "", PullRequestSummary.EMPTY);
-    try (FakeServer server = new FakeServer(request -> Response.ok(GitHubServerTest.DETAILS))) {
+    try (FakeServer server = new FakeServer(request -> request.body().contains("pullRequest(")
+        ? Response.ok(GitHubServerTest.DETAILS) : uploads.apply(request))) {
       PullRequestDetails details = new GitHubServer(new JsonClient(), server.uri())
           .loadDetails(PullRequestBranchTest.pullRequest(false), new ServerLogin("user", "token"));
       UI.run(( ) -> {
-        ReviewDialog dialog = new ReviewDialog(PlatformUI.getWorkbench().getActiveWorkbenchWindow().getShell(), pullRequest,
-            details, new PeopleSearch(new PullRequestSession(pullRequest, null, null)), null, COMMENT);
+        ReviewDialog dialog = new ReviewDialog(PlatformUI.getWorkbench().getActiveWorkbenchWindow().getShell(),
+            new PullRequestSession(pullRequest, new PullRequestLoader(uri -> Optional.of(new ServerLogin("user", "token")),
+                server.uri()), null), details, null, COMMENT);
         dialog.setBlockOnOpen(false);
         dialog.open();
         try {
@@ -133,6 +150,42 @@ class ReviewDialogTest {
       select(comment, "Redo");
       assertEquals(COMMENT.replace("Some", "One"), comment.getMarkdown());
     });
+  }
+
+  @Test
+  void screenshot( ) throws Exception {
+    open(ServerType.GITHUB, GitHubServerTest::upload, comment -> {
+      Button submit = TestControls.button(comment.getShell(), "Submit Review");
+      comment.setMarkdownSelection(0, 4);
+      comment.insertPicture("PNG".getBytes());
+      assertEquals(COMMENT.replace("Some", "[Uploading picture 1...]"), comment.getMarkdown());
+      assertFalse(submit.getEnabled());
+      waitFor(( ) -> submit.getEnabled());
+      assertEquals(COMMENT.replace("Some", "![Screenshot](https://example.org/1)"), comment.getMarkdown());
+    });
+    open(ServerType.BITBUCKET_DATA_CENTER, comment -> {
+      String problem = "On Bitbucket, screenshots can only be added on the website.";
+      comment.insertPicture("PNG".getBytes());
+      waitFor(( ) -> TestControls.texts(comment.getShell()).contains(problem));
+      assertEquals(COMMENT, comment.getMarkdown());
+      assertTrue(TestControls.button(comment.getShell(), "Submit Review").getEnabled());
+      Label label = TestControls.all(comment.getShell(), Label.class).stream()
+          .filter(control -> problem.equals(control.getText())).findFirst().orElseThrow();
+      waitFor(( ) -> label.getSize().y > 0 && label.getLocation().y >= comment.getLocation().y + comment.getSize().y);
+      assertFalse(comment.canUndo());
+    });
+  }
+
+  private static void waitFor( BooleanSupplier condition ) {
+    long end = System.currentTimeMillis() + 20_000;
+    while (!condition.getAsBoolean()) {
+      assertTrue(System.currentTimeMillis() < end, "Timeout");
+      Display.getCurrent().timerExec(50, ( ) -> {
+      });
+      if (!Display.getCurrent().readAndDispatch()) {
+        Display.getCurrent().sleep();
+      }
+    }
   }
 
   /**

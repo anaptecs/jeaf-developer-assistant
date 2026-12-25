@@ -56,7 +56,7 @@ class PicturesTest {
     server.stop(0);
   }
 
-  private static byte[] createPicture( ) {
+  static byte[] createPicture( ) {
     ImageLoader loader = new ImageLoader();
     loader.data = new ImageData[] { new ImageData(200, HEIGHT, 24, new PaletteData(0xFF0000, 0xFF00, 0xFF)) };
     ByteArrayOutputStream output = new ByteArrayOutputStream();

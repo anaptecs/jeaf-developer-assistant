@@ -158,6 +158,11 @@ final class GitHubServer implements PullRequestServer {
 
   private static final String TEAM = "Team";
 
+  private static final String REPOSITORY = "query($owner: String!, $name: String!) {"
+      + " repository(owner: $owner, name: $name) { databaseId viewerPermission } }";
+
+  private static final int MAX_PICTURE_BYTES = 10_000_000;
+
   private static final Set<String> WRITE_PERMISSIONS = Set.of("WRITE", "MAINTAIN", "ADMIN");
 
   /**
@@ -171,9 +176,12 @@ final class GitHubServer implements PullRequestServer {
 
   private final URI api;
 
+  private final URI uploads;
+
   GitHubServer( JsonClient client, URI api ) {
     this.client = client;
     this.api = api;
+    uploads = URI.create(api.resolve("/user-attachments/assets").toString().replace("//api.", "//uploads."));
   }
 
   @Override
@@ -388,6 +396,33 @@ final class GitHubServer implements PullRequestServer {
     }
     return nodes(repository, "mentionableUsers", new HashSet<>()).stream()
         .map(user -> new Person(JsonClient.text(user, "login"), JsonClient.text(user, "name"))).toList();
+  }
+
+  /**
+   * Same request as GitHub CLI (gh pr comment --attach), it is not part of the documented API.
+   */
+  @Override
+  public String uploadPicture( PullRequest pullRequest, byte[] png, ServerLogin login )
+    throws IOException, InterruptedException {
+    if (png.length > MAX_PICTURE_BYTES) {
+      throw new IOException("GitHub only accepts screenshots up to 10 MB.");
+    }
+    JsonObject variables = new JsonObject();
+    variables.addProperty("owner", pullRequest.repository().owner());
+    variables.addProperty("name", pullRequest.repository().name());
+    JsonObject response = query(REPOSITORY, variables, login);
+    if (!(response.getAsJsonObject("data").get("repository") instanceof JsonObject repository)) {
+      throw new IOException(errorMessage(response, "repository"));
+    }
+    if (!WRITE_PERMISSIONS.contains(JsonClient.text(repository, "viewerPermission"))) {
+      throw new IOException("Without write access to the repository, screenshots can only be added on the website.");
+    }
+    String address = JsonClient.text(client.upload(URI.create(uploads + "?name=screenshot.png&content_type=image/png"
+        + "&repository_id=" + JsonClient.text(repository, "databaseId")), login.asBearer(), png), "url");
+    if (address.isEmpty()) {
+      throw new IOException("GitHub did not return the address of the screenshot.");
+    }
+    return address;
   }
 
   @Override
