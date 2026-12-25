@@ -24,6 +24,14 @@
             icon="icons/pull_request.png"
             id="com.anaptecs.jeaf.developer.assistant.pullrequests.editor"
             name="Pull Request"/>
+      <editor
+            class="com.anaptecs.jeaf.developer.assistant.markdown.MarkdownEditor"
+            contributorClass="com.anaptecs.jeaf.developer.assistant.markdown.MarkdownEditorContributor"
+            default="true"
+            extensions="md"
+            icon="icons/markdown.png"
+            id="com.anaptecs.jeaf.developer.assistant.markdown.editor"
+            name="Live Markdown Editor"/>
    </extension>
    <extension point="org.eclipse.ui.views">
       <category

@@ -9,6 +9,7 @@ Require-Bundle: org.eclipse.e4.ui.css.swt.theme
 Bundle-RequiredExecutionEnvironment: JavaSE-17
 Import-Package: com.sun.net.httpserver,
  org.junit.jupiter.api;version="[5.0.0,6.0.0)",
+ org.junit.jupiter.api.condition;version="[5.0.0,6.0.0)",
  org.junit.jupiter.api.function;version="[5.0.0,6.0.0)",
  org.junit.jupiter.api.io;version="[5.0.0,6.0.0)"
 Automatic-Module-Name: com.anaptecs.jeaf.live.markdown.tests

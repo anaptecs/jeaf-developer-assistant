@@ -9,6 +9,11 @@ import org.eclipse.jface.resource.ResourceLocator;
  * mode was changed, and disabled for texts that are only displayed.
  */
 public final class ToggleSourceAction extends Action {
+  /**
+   * Command of Eclipse that does the same.
+   */
+  public static final String COMMAND = SourceCommand.ID;
+
   private static final String NAME = "Show Markdown Source";
 
   private final MarkdownText text;

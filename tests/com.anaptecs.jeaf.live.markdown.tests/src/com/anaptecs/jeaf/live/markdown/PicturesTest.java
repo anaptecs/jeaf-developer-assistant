@@ -102,7 +102,7 @@ class PicturesTest {
     UI.run(MarkdownMode.DISPLAY, text -> {
       Pictures pictures = new Pictures(Display.getCurrent(), ( ) -> {
       });
-      pictures.setFolder(folder);
+      pictures.setFolder(folder, folder);
       pictures.get(path);
       UI.waitFor("problem", ( ) -> pictures.getProblem(path) != null);
       problem[0] = pictures.getProblem(path);
