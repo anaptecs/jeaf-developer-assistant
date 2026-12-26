@@ -199,8 +199,8 @@ final class PullRequestHeader extends Composite {
   private void createDates( ) {
     PullRequest pullRequest = session.pullRequest();
     Label dates = new Label(this, SWT.WRAP);
-    dates.setText(escape("Created by " + pullRequest.author() + " on " + PullRequestPage.DATE.format(pullRequest.created())
-        + ", updated on " + PullRequestPage.DATE.format(pullRequest.updated())));
+    dates.setText(escape("Created by " + pullRequest.author() + " on " + Controls.DATE.format(pullRequest.created())
+        + ", updated on " + Controls.DATE.format(pullRequest.updated())));
     dates.setForeground(JFaceResources.getColorRegistry().get(JFacePreferences.QUALIFIER_COLOR));
     GridDataFactory.fillDefaults().grab(true, false).span(2, 1).applyTo(dates);
   }

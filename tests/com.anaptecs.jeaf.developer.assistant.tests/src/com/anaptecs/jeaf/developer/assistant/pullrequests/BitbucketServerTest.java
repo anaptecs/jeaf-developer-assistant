@@ -144,9 +144,6 @@ class BitbucketServerTest {
     try (FakeServer server = new FakeServer(BitbucketServerTest::answerDetails)) {
       PullRequestDetails details = loadDetails(server);
 
-      // HTML is shown as text and scripts are removed from links
-      assertEquals("<p><strong>Important</strong> &lt;b&gt;change&lt;/b&gt;<br>\n<a rel=\"nofollow\" href=\"\">link</a></p>\n",
-          details.description().html());
       assertEquals(List.of(new Reviewer("Anna", ReviewStatus.APPROVED), new Reviewer("Ben", ReviewStatus.CHANGES_REQUESTED),
           new Reviewer("Carl", ReviewStatus.PENDING)), details.reviewers());
       assertEquals(MergeState.CHECKING, details.mergeability().state());
@@ -270,7 +267,7 @@ class BitbucketServerTest {
       assertEquals(List.of("1", "2,3,4,7", "8"), details.threads().stream()
           .map(thread -> thread.comments().stream().map(Comment::id).collect(Collectors.joining(","))).toList());
       assertEquals(new Comment("7", CommentKind.GENERAL, "Ben", true, true, Instant.ofEpochMilli(1766000000000L),
-          new RichText("Reply", "<p>Reply</p>\n")),
+          new RichText("Reply", "")),
           details.threads().get(1).comments().get(3));
       assertEquals(new Anchor("src/B.java", Side.OLD, 3, Side.NEW, 5, false), details.threads().get(2).anchor());
       assertTrue(details.reviewStarted());
@@ -388,7 +385,7 @@ class BitbucketServerTest {
 
   private static Comment comment( int id, String author, String text ) {
     return new Comment(String.valueOf(id), CommentKind.GENERAL, author, false, false,
-        Instant.ofEpochMilli(1766000000000L), new RichText(text, "<p>" + text + "</p>\n"));
+        Instant.ofEpochMilli(1766000000000L), new RichText(text, ""));
   }
 
   private static PullRequestDetails loadDetails( FakeServer server ) throws Exception {

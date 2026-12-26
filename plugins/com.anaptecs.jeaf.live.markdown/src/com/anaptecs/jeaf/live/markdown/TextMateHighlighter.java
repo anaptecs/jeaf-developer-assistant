@@ -10,12 +10,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.eclipse.core.runtime.Platform;
 import org.eclipse.jface.text.TextAttribute;
 import org.eclipse.swt.SWT;
 import org.eclipse.tm4e.core.grammar.IGrammar;
 import org.eclipse.tm4e.core.grammar.IStateStack;
 import org.eclipse.tm4e.core.grammar.IToken;
 import org.eclipse.tm4e.core.grammar.ITokenizeLineResult;
+import org.eclipse.tm4e.registry.IGrammarRegistryManager;
 import org.eclipse.tm4e.registry.ITMScope;
 import org.eclipse.tm4e.registry.TMEclipseRegistryPlugin;
 import org.eclipse.tm4e.ui.TMUIPlugin;
@@ -129,11 +131,22 @@ final class TextMateHighlighter implements Highlighter {
     return cache.computeIfAbsent(scope + '\n' + String.join("\n", lines), key -> tokenize(scope, lines));
   }
 
+  @Override
+  public List<List<Token>> highlightFile( String fileName, List<String> lines ) {
+    IGrammarRegistryManager grammars = TMEclipseRegistryPlugin.getGrammarRegistryManager();
+    IGrammar grammar = grammars.getGrammarFor(Platform.getContentTypeManager().findContentTypesFor(fileName));
+    if (grammar == null) {
+      grammar = grammars.getGrammarForFileExtension(fileName.substring(fileName.lastIndexOf('.') + 1));
+    }
+    return grammar == null ? List.of() : tokenize(grammar, grammar.getScopeName(), lines);
+  }
+
   private List<List<Token>> tokenize( String scope, List<String> lines ) {
     IGrammar grammar = TMEclipseRegistryPlugin.getGrammarRegistryManager().getGrammarForScope(ITMScope.parse(scope));
-    if (grammar == null) {
-      return List.of();
-    }
+    return grammar == null ? List.of() : tokenize(grammar, scope, lines);
+  }
+
+  private List<List<Token>> tokenize( IGrammar grammar, String scope, List<String> lines ) {
     ITokenProvider colors = TMUIPlugin.getThemeManager().getThemeForScope(scope, dark);
     List<List<Token>> result = new ArrayList<>();
     IStateStack state = null;

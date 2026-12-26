@@ -15,6 +15,8 @@ import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Repository;
 
+import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CommentThread;
+
 /**
  * File that is changed by a pull request. The contents are read when they are shown.
  */
@@ -65,6 +67,14 @@ record ChangedFile(LocalRepository local, DiffEntry entry) {
       case COPY -> "copied";
       case MODIFY -> "";
     };
+  }
+
+  /**
+   * @return <code>true</code> if the conversation is about this file.
+   */
+  boolean isSubjectOf( CommentThread thread ) {
+    return thread.anchor() != null
+        && (thread.anchor().path().equals(path()) || thread.anchor().path().equals(previousPath()));
   }
 
   UnifiedDiff createDiff( ) throws IOException {

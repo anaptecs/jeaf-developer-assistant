@@ -3,6 +3,7 @@ package com.anaptecs.jeaf.developer.assistant.pullrequests;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -13,7 +14,9 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -35,7 +38,6 @@ import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.jobs.Job;
-import org.eclipse.core.runtime.Platform;
 import org.eclipse.jface.action.ActionContributionItem;
 import org.eclipse.jface.action.IAction;
 import org.eclipse.jface.dialogs.IDialogConstants;
@@ -44,7 +46,6 @@ import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.transport.URIish;
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.browser.Browser;
 import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.CTabItem;
 import org.eclipse.swt.custom.ST;
@@ -73,6 +74,7 @@ import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.forms.widgets.ExpandableComposite;
 import org.eclipse.ui.forms.widgets.Hyperlink;
+import org.eclipse.ui.forms.widgets.Twistie;
 import org.eclipse.ui.actions.ActionFactory;
 import org.eclipse.ui.intro.IIntroManager;
 import org.junit.jupiter.api.AfterEach;
@@ -89,7 +91,6 @@ import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeMeth
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MergeRequest;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.MergeOptions.MessageType;
 import com.anaptecs.jeaf.live.markdown.MarkdownText;
-import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
@@ -475,8 +476,7 @@ class PullRequestJobsTest {
         changes[0].showThread(thread);
         session.setFiles(new Loaded<>(files, null), headCommit);
       });
-      Browser page = getInUI(( ) -> find(changes[0], Browser.class, browser -> true));
-      waitFor(page, "document.querySelector('.thread.shown')", "Comment is not shown");
+      waitFor(( ) -> isExpanded(changes[0]), "Comment is not shown");
     }
     finally {
       ui(( ) -> changes[0].getShell().dispose());
@@ -543,9 +543,9 @@ class PullRequestJobsTest {
         IWorkbenchPage page = PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage();
         page.setPartState(page.getActivePartReference(), IWorkbenchPage.STATE_MAXIMIZED);
       });
-      Browser diff = getInUI(( ) -> find(tabs.getItem(1).getControl(), Browser.class, browser -> true));
-      waitFor(diff, "document.querySelector('td.code')", "File is not shown");
-      String code = "(style => style.fontSize + ' ' + style.fontFamily)(getComputedStyle(document.querySelector('td.code')))";
+      waitForFile(tabs, "class Hello {");
+      DiffView diff = getInUI(( ) -> diff(tabs));
+      int margin = getInUI(diff::getLeftMargin);
       int dialogSize = 19;
 
       // Without loading the page again
@@ -561,10 +561,13 @@ class PullRequestJobsTest {
         assertEquals(dialogSize, fontSize(find(tabs.getParent(), ToolBar.class, toolBar -> true)));
         assertEquals(dialogSize, fontSize(find(tabs.getItem(1).getControl(), Link.class, link -> true)));
       });
-      String unit = Platform.OS.isMac() ? "px" : "pt";
-      assertEquals(dialogSize + unit, script(diff, "document.documentElement.style.fontSize"));
-      assertEquals("21" + unit, script(diff, "document.documentElement.style.getPropertyValue('--code-size')"));
-      assertTrue(script(diff, code).contains("Courier"), script(diff, code));
+      ui(( ) -> {
+        assertEquals("Courier", diff.getFont().getFontData()[0].getName());
+        assertEquals(21, fontSize(diff));
+        assertTrue(diff.getLeftMargin() > margin);
+        assertEquals(dialogSize, fontSize(TestControls.links(diff, "Reply").isEmpty() ? find(diff, Badge.class, badge -> true)
+            : TestControls.links(diff, "Reply").get(0)));
+      });
     }
     finally {
       ui(( ) -> {
@@ -584,25 +587,25 @@ class PullRequestJobsTest {
       IEditorPart editor = waitForEditor();
       CTabFolder tabs = tabs(editor);
       ui(( ) -> tabs.setSelection(1));
-      Browser page = getInUI(( ) -> find(tabs.getItem(1).getControl(), Browser.class, browser -> true));
-      waitFor(page, "document.querySelectorAll('tr.comments .comment').length === 2", "Comments are not shown");
-      assertEquals("|1||2|3|", script(page, "'|' + [...document.querySelectorAll('tr.line')].slice(0, 4)"
-          + ".map(row => row.dataset.new || '').join('|') + '|'"));
-      // Below the commented line
-      assertEquals("2", script(page, "document.querySelector('tr.comments').previousElementSibling.dataset.new"));
+      waitFor(( ) -> diff(tabs) != null && !TestControls.all(diff(tabs), LineThreadView.class).isEmpty(), "Comments are not shown");
+      DiffView view = getInUI(( ) -> diff(tabs));
+      ui(( ) -> {
+        assertEquals(List.of("class Hello {", "  int a = 1;", "  int a = 2;", "  int b = 3;", "}"), view.getText().lines().toList());
+        // Below the commented line
+        assertFalse(view.getBlock(2).getChildren().length == 0);
 
-      // From the removed to the added line
-      String event = ".dispatchEvent(new MouseEvent('%s', { bubbles: true }))";
-      script(page, "document.querySelector('tr.removed button.add')" + event.formatted("mousedown"));
-      script(page, "document.querySelector('tr.added td.code')" + event.formatted("mouseover"));
-      script(page, "document.querySelector('tr.added td.code')" + event.formatted("mouseup"));
-      assertEquals("2", script(page, "String(document.querySelectorAll('tr.selected').length)"));
-      assertEquals("Comment Now,Add to Review,Cancel", script(page, "[...document.querySelectorAll('.editor button')]"
-          + ".map(button => button.textContent).join()"));
-      assertEquals("true", script(page, "String(document.querySelector('[data-act=draft]').disabled)"));
-      write(page, "50% + \u00fc\n<b>\\");
-      script(page, "document.querySelector('[data-act=draft]').click()");
-      waitFor(page, "document.querySelector('.editor .problem').textContent === 'Not allowed'", "Error is not shown");
+        // From the removed to the added line
+        TestControls.gutter(view, 1, 2);
+        assertEquals(view.getLineBackground(1), view.getLineBackground(2));
+        assertNotEquals(view.getLineBackground(2), view.getLineBackground(3));
+        assertEquals(Set.of("Comment Now", "Add to Review", "Cancel"),
+            TestControls.all(view, Button.class).stream().map(Button::getText).collect(Collectors.toSet()));
+        assertFalse(TestControls.button(view, "Add to Review").getEnabled());
+      });
+      String text = "50% + \u00fc\n<b>\\";
+      write(getInUI(( ) -> editor(tabs)), text);
+      ui(( ) -> TestControls.press(view, "Add to Review"));
+      waitFor(( ) -> TestControls.texts(view).contains("Not allowed"), "Error is not shown");
       JsonObject input = JsonParser.parseString(server.requests.stream().map(Request::body)
           .filter(body -> body.contains("\"mutation(")).findFirst().orElseThrow()).getAsJsonObject()
           .getAsJsonObject("variables").getAsJsonObject("input");
@@ -614,21 +617,70 @@ class PullRequestJobsTest {
 
       // Text is kept while another file is shown
       select(tabs, 1);
-      waitFor(page, "document.querySelector('td.code')?.textContent === 'added'", "File is not shown");
-      assertEquals("0", script(page, "String(document.querySelectorAll('.editor').length)"));
+      waitForFile(tabs, "added");
+      assertNull(getInUI(( ) -> editor(tabs)));
       select(tabs, 0);
-      waitFor(page, "document.querySelector('.editor textarea')?.value === '50% + \u00fc\\n<b>\\\\'", "Text is missing");
-      assertEquals("2", script(page, "String(document.querySelectorAll('tr.selected').length)"));
+      waitForFile(tabs, "class Hello {");
+      ui(( ) -> {
+        assertEquals(text, editor(tabs).getMarkdown());
+        assertEquals(diff(tabs).getLineBackground(1), diff(tabs).getLineBackground(2));
+      });
 
       error.set(null);
-      script(page, "document.querySelector('[data-act=draft]').click()");
-      waitFor(page, "!document.querySelector('.editor')", "Editor was not closed");
+      ui(( ) -> TestControls.press(diff(tabs), "Add to Review"));
+      waitFor(( ) -> editor(tabs) == null, "Editor was not closed");
 
-      // Own comment
-      script(page, "document.querySelector('.comment [data-act=edit]').click()");
-      assertEquals("Why?", script(page, "document.querySelector('.editor textarea').value"));
+      // Own comment, the conversation is resolved
+      ui(( ) -> {
+        TestControls.click(TestControls.all(diff(tabs), Twistie.class).get(0));
+        TestControls.click(TestControls.links(diff(tabs), "Edit").get(0));
+        assertEquals("Why?", editor(tabs).getMarkdown());
+      });
       close(editor);
     }
+  }
+
+  @Test
+  void commentIsNotSentWhileAnotherFileIsShown( ) throws Exception {
+    CountDownLatch otherFile = new CountDownLatch(1);
+    try (FakeServer server = new FakeServer(request -> {
+      if (!request.body().contains("\"mutation(")) {
+        return Response.ok(details());
+      }
+      await(otherFile);
+      return Response.ok("{\"data\":{},\"errors\":[{\"message\":\"Not allowed\"}]}");
+    })) {
+      open(server, uri -> Optional.of(new ServerLogin("user", "token")));
+      IEditorPart editor = waitForEditor();
+      CTabFolder tabs = tabs(editor);
+      ui(( ) -> tabs.setSelection(1));
+      waitForFile(tabs, "class Hello {");
+      ui(( ) -> TestControls.gutter(diff(tabs), 1, 1));
+      write(getInUI(( ) -> editor(tabs)), "Text");
+      ui(( ) -> TestControls.press(diff(tabs), "Comment Now"));
+      select(tabs, 1);
+      waitForFile(tabs, "added");
+      otherFile.countDown();
+      waitFor(( ) -> messageDialog() != null, "Error is not shown");
+      ui(( ) -> {
+        assertNotNull(find(messageDialog(), Label.class,
+            label -> label.getText().startsWith("The comment on Hello.java was not sent.") && label.getText().endsWith("Not allowed")));
+        messageDialog().close();
+      });
+      select(tabs, 0);
+      waitForFile(tabs, "class Hello {");
+      ui(( ) -> {
+        assertEquals("Text", editor(tabs).getMarkdown());
+        assertTrue(TestControls.button(diff(tabs), "Comment Now").getEnabled());
+        assertTrue(TestControls.texts(diff(tabs)).contains("Not allowed"));
+      });
+      close(editor);
+    }
+  }
+
+  private static Shell messageDialog( ) {
+    return Stream.of(PlatformUI.getWorkbench().getDisplay().getShells()).filter(shell -> "Pull Request".equals(shell.getText()))
+        .findFirst().orElse(null);
   }
 
   @Test
@@ -637,27 +689,29 @@ class PullRequestJobsTest {
       open(server, uri -> Optional.of(new ServerLogin("user", "token")));
       IEditorPart editor = waitForEditor();
       CTabFolder tabs = tabs(editor);
-      Browser page = getInUI(( ) -> find(tabs.getItem(1).getControl(), Browser.class, browser -> true));
       // Same action as the menu Navigate and its key
       IAction next = getInUI(( ) -> ((IEditorSite) editor.getSite()).getActionBars()
           .getGlobalActionHandler(ActionFactory.NEXT.getId()));
       ui(next::run);
       assertEquals(1, getInUI(tabs::getSelectionIndex));
-      waitFor(page, "document.querySelectorAll('tr.comments .comment').length === 2", "Comments are not shown");
-      String marked = "[...document.querySelectorAll('tr.current td.code')].map(cell => cell.textContent.trim()).join('|')";
-      assertEquals("", script(page, marked));
+      waitForFile(tabs, "class Hello {");
+      assertEquals(List.of(), getInUI(( ) -> difference(tabs)));
       ui(next::run);
-      assertEquals("int a = 1;|int a = 2;|int b = 3;", script(page, marked));
+      assertEquals(List.of("int a = 1;", "int a = 2;", "int b = 3;"), getInUI(( ) -> difference(tabs)));
 
       // Next file with the button
       clickToolItem(tabs, "Next Difference");
-      waitFor(page, marked + " === 'added'", "Next file is not shown");
+      waitFor(( ) -> difference(tabs).equals(List.of("added")), "Next file is not shown");
       clickToolItem(tabs, "Next Difference");
-      assertEquals("added", script(page, marked));
+      assertEquals(List.of("added"), getInUI(( ) -> difference(tabs)));
       clickToolItem(tabs, "Previous Difference");
-      waitFor(page, marked + ".startsWith('int a')", "Previous file is not shown");
+      waitFor(( ) -> difference(tabs).size() == 3, "Previous file is not shown");
       close(editor);
     }
+  }
+
+  private static List<String> difference( CTabFolder tabs ) {
+    return diff(tabs) == null ? List.of() : diff(tabs).getCurrentDifference().stream().map(row -> row.text().strip()).toList();
   }
 
   private static void clickToolItem( CTabFolder tabs, String text ) {
@@ -671,62 +725,43 @@ class PullRequestJobsTest {
     try (FakeServer server = new FakeServer(request -> Response.ok(details()))) {
       open(server, uri -> Optional.of(new ServerLogin("user", "token")));
       CTabFolder tabs = tabs(waitForEditor());
-      Browser page = getInUI(( ) -> find(tabs.getItem(1).getControl(), Browser.class, browser -> true));
-      String shown = "document.querySelector('.thread.shown details[open]')";
       // First while another file is shown, then again for the same file
       select(tabs, 1);
-      waitFor(page, "document.querySelector('td.code')?.textContent === 'added'", "File is not shown");
+      waitForFile(tabs, "added");
       for (int i = 0; i < 2; i++) {
         ui(( ) -> TestControls.click(TestControls.links(tabs, "Hello.java:2").get(0)));
-        waitFor(page, shown, "Comment is not shown");
+        waitFor(( ) -> isExpanded(diff(tabs)), "Comment is not shown");
         assertEquals(1, getInUI(tabs::getSelectionIndex));
-        script(page, "document.querySelector('.thread.shown').classList.remove('shown')");
-        ui(( ) -> tabs.setSelection(0));
+        ui(( ) -> {
+          TestControls.click(TestControls.all(diff(tabs), Twistie.class).get(0));
+          assertFalse(isExpanded(diff(tabs)));
+          tabs.setSelection(0);
+        });
       }
     }
   }
 
   @Test
-  void mentionPeople( ) throws Exception {
-    AtomicReference<String> answer = new AtomicReference<>("{\"data\":{\"repository\":{\"mentionableUsers\":{\"nodes\":["
-        + "{\"login\":\"berta\",\"name\":\"<b>Berta</b>\"},{\"login\":\"ben\",\"name\":\"Ben Smith\"}]}}}}");
-    try (FakeServer server = new FakeServer(
-        request -> Response.ok(request.body().contains("mentionableUsers") ? answer.get() : details()))) {
+  void replyWithMention( ) throws Exception {
+    try (FakeServer server = new FakeServer(request -> Response.ok(details()))) {
       open(server, uri -> Optional.of(new ServerLogin("user", "token")));
       IEditorPart editor = waitForEditor();
       CTabFolder tabs = tabs(editor);
       ui(( ) -> tabs.setSelection(1));
-      Browser page = getInUI(( ) -> find(tabs.getItem(1).getControl(), Browser.class, browser -> true));
-      waitFor(page, "document.querySelectorAll('tr.comments .comment').length === 2", "Comments are not shown");
-      // Conversation is resolved
-      script(page, "document.querySelector('details').open = true");
-      script(page, "document.querySelector('[data-act=reply]').click()");
-      // Below all comments
-      assertEquals("true", script(page, "document.querySelector('.comment.reply').nextElementSibling.matches('.editor')"));
-      String people = "[...document.querySelectorAll('#people div')].map(entry => entry.textContent.trim()).join('|')";
-
-      // Only the people of the pull request
-      write(page, "Hello @");
-      waitFor(page, people + " === 'jane|anna|ben|carl'", "People are not shown");
-      write(page, "mail@");
-      assertEquals("", script(page, people));
-      assertEquals(0, server.requests.stream().filter(request -> request.body().contains("mentionableUsers")).count());
-
-      write(page, "Hello @be");
-      waitFor(page, people + " === 'ben Ben Smith|berta <b>Berta</b>'", "Users of the server are not shown");
-      press(page, "ArrowDown");
-      press(page, "Enter");
-      assertEquals("Hello @berta ", script(page, "document.querySelector('.editor textarea').value"));
-      assertEquals("", script(page, people));
-
-      write(page, "@be");
-      waitFor(page, people + ".startsWith('ben')", "People are not shown");
-      press(page, "Escape");
-      assertEquals("", script(page, people));
-
-      answer.set("{\"data\":{\"repository\":null},\"errors\":[{\"path\":[\"repository\"],\"message\":\"Not allowed\"}]}");
-      write(page, "@x");
-      waitFor(page, people + " === 'Unable to search: Not allowed'", "Error is not shown");
+      waitFor(( ) -> diff(tabs) != null && !TestControls.all(diff(tabs), Twistie.class).isEmpty(), "Comments are not shown");
+      ui(( ) -> {
+        TestControls.click(TestControls.all(diff(tabs), Twistie.class).get(0));
+        TestControls.click(TestControls.links(diff(tabs), "Reply").get(0));
+      });
+      MarkdownText field = getInUI(( ) -> editor(tabs));
+      write(field, "Hello @");
+      waitFor(( ) -> proposals(field).equals(List.of("jane", "anna", "ben", "carl")), "People are not shown");
+      ui(( ) -> {
+        assertFalse(press(field, SWT.CR));
+        assertEquals("Hello @jane ", field.getMarkdown());
+        TestControls.press(diff(tabs), "Comment Now");
+      });
+      waitFor(( ) -> server.requests.stream().anyMatch(request -> request.body().contains("Hello @jane")), "Reply was not sent");
       close(editor);
     }
   }
@@ -824,33 +859,29 @@ class PullRequestJobsTest {
 
   private static List<String> proposals( MarkdownText field ) {
     return Stream.of(field.getShell().getShells()).map(popup -> find(popup, Table.class, table -> true))
-        .flatMap(table -> Stream.of(table.getItems())).map(TableItem::getText).toList();
+        .filter(Objects::nonNull).flatMap(table -> Stream.of(table.getItems())).map(TableItem::getText).toList();
   }
 
-  private static void press( Browser page, String key ) throws Exception {
-    script(page, "document.querySelector('.editor textarea').dispatchEvent("
-        + "new KeyboardEvent('keydown', { key: '" + key + "', bubbles: true, cancelable: true }))");
+  /**
+   * @return Shown file or <code>null</code>.
+   */
+  private static DiffView diff( CTabFolder tabs ) {
+    return find(tabs.getItem(1).getControl(), DiffView.class, Control::getVisible);
   }
 
-  @Test
-  void pagesOfOthersCantCallEclipse( ) throws Exception {
-    String link = "<a id=\\\"evil\\\" data-act=\\\"delete\\\" href=\\\"jda:guess:%7B%22action%22:%22delete%22%7D\\\">x</a>"
-        + "<img src=x onerror=\\\"document.title='evil'\\\">";
-    try (FakeServer server = new FakeServer(
-        request -> Response.ok(details().replace("<p>Why?</p>", link)))) {
-      open(server, uri -> Optional.of(new ServerLogin("user", "token")));
-      IEditorPart editor = waitForEditor();
-      CTabFolder tabs = tabs(editor);
-      ui(( ) -> tabs.setSelection(1));
-      Browser page = getInUI(( ) -> find(tabs.getItem(1).getControl(), Browser.class, browser -> true));
-      waitFor(page, "document.getElementById('evil')", "Comment is not shown");
-      int requests = server.requests.size();
-      script(page, "document.getElementById('evil').click()");
-      Thread.sleep(500);
-      assertEquals("", script(page, "document.title"));
-      assertEquals(requests, server.requests.size());
-      close(editor);
-    }
+  /**
+   * @return Visible text field or <code>null</code>.
+   */
+  private static MarkdownText editor( CTabFolder tabs ) {
+    return TestControls.all(diff(tabs), MarkdownText.class).stream().filter(MarkdownText::getEditable).findFirst().orElse(null);
+  }
+
+  private static boolean isExpanded( Control root ) {
+    return TestControls.all(root, Twistie.class).stream().anyMatch(Twistie::isExpanded);
+  }
+
+  private static void waitForFile( CTabFolder tabs, String firstLine ) throws Exception {
+    waitFor(( ) -> diff(tabs) != null && diff(tabs).getLine(0).equals(firstLine), "File is not shown");
   }
 
   private static void select( CTabFolder tabs, int folder ) {
@@ -862,20 +893,6 @@ class PullRequestJobsTest {
       event.item = item;
       files.notifyListeners(SWT.Selection, event);
     });
-  }
-
-  private static void write( Browser page, String text ) throws Exception {
-    script(page, "(text => { text.value = " + new Gson().toJson(text)
-        + "; text.dispatchEvent(new Event('input')); })(document.querySelector('.editor textarea'))");
-  }
-
-  private static String script( Browser page, String expression ) throws Exception {
-    return (String) getInUI(( ) -> page.evaluate("const result = " + expression
-        + "; return result === undefined || result === null ? null : String(result);"));
-  }
-
-  private static void waitFor( Browser page, String condition, String message ) throws Exception {
-    waitFor(( ) -> "true".equals(page.evaluate("return String(Boolean(" + condition + "));")), message);
   }
 
   /**

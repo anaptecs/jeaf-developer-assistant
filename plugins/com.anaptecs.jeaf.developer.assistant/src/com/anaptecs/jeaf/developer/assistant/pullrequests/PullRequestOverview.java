@@ -24,7 +24,7 @@ import org.osgi.framework.FrameworkUtil;
  * Details of a pull request. The columns with the discussion and the status are scrolled separately. If there is not enough
  * space, there is only one column that starts with the status. Lengths are multiples of the font size.
  */
-final class PullRequestOverview extends Composite {
+final class PullRequestOverview extends Composite implements ControlColors.Source {
   /**
    * Setting with the width of the column with the status, missing until it is changed by the user.
    */
@@ -77,7 +77,7 @@ final class PullRequestOverview extends Composite {
     setLayout(stack);
     message = new Text(this, SWT.MULTI | SWT.READ_ONLY | SWT.WRAP);
     EclipseFonts.follow(message, JFaceResources.DIALOG_FONT, message::setFont);
-    columns = OverviewControls.composite(this, null);
+    columns = Controls.composite(this, null);
     main = new ScrolledColumn(columns, MARGIN);
     divider = createDivider();
     side = new ScrolledColumn(columns, MARGIN);
@@ -96,21 +96,8 @@ final class PullRequestOverview extends Composite {
     updateDetails();
   }
 
-  /**
-   * @return Overview that contains the control.
-   */
-  static PullRequestOverview of( Control control ) {
-    Composite parent = control.getParent();
-    while (!(parent instanceof PullRequestOverview)) {
-      parent = parent.getParent();
-    }
-    return (PullRequestOverview) parent;
-  }
-
-  /**
-   * @return Control with the colors of the current theme.
-   */
-  Control getColorReference( ) {
+  @Override
+  public Control getColorReference( ) {
     return message;
   }
 
@@ -176,7 +163,7 @@ final class PullRequestOverview extends Composite {
 
   private Canvas createDivider( ) {
     Canvas canvas = new Canvas(columns, SWT.NO_FOCUS | SWT.DOUBLE_BUFFERED);
-    OverviewColors.follow(canvas);
+    ControlColors.follow(canvas);
     canvas.setCursor(getDisplay().getSystemCursor(SWT.CURSOR_SIZEWE));
     canvas.setToolTipText("Drag to change the width, double-click for the default");
     canvas.addPaintListener(event -> paintDivider(event.gc));

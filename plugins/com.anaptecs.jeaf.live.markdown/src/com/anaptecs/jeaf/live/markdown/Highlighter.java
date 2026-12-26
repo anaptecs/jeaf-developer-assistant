@@ -61,4 +61,9 @@ interface Highlighter {
    * @return Tokens of each line, empty if the language is unknown.
    */
   List<List<Token>> highlight( String language, List<String> lines );
+
+  /**
+   * @return Tokens of each line, empty if the language of the file is unknown.
+   */
+  List<List<Token>> highlightFile( String fileName, List<String> lines );
 }

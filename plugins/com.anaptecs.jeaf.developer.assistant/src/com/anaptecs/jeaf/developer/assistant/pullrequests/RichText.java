@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
 /**
  * Text of a description or a comment.
  *
- * @param html Text as HTML, for Bitbucket created by the plug-in.
+ * @param html Text as HTML with the links and pictures of GitHub, empty for Bitbucket.
  */
 record RichText(String markdown, String html) {
   static final RichText EMPTY = new RichText("", "");

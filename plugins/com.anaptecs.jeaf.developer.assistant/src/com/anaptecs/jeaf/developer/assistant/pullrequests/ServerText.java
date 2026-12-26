@@ -22,18 +22,18 @@ final class ServerText {
   private RichText text;
 
   /**
-   * @param parent Part of a {@link ScrolledColumn}.
+   * @param parent Part of a {@link ScrollArea}.
    */
   ServerText( Composite parent, PullRequestSession session ) {
     this.session = session;
     control = new MarkdownText(parent, SWT.NONE, MarkdownMode.DISPLAY);
-    control.setMargins(OverviewControls.LABEL_MARGIN, 0, OverviewControls.LABEL_MARGIN, 0);
-    OverviewColors.follow(control);
+    control.setMargins(Controls.LABEL_MARGIN, 0, Controls.LABEL_MARGIN, 0);
+    ControlColors.follow(control);
     // Bitbucket shows HTML as text
     control.setHtmlSupported(session.isGitHub());
     control.setLinkHandler(this::openLink);
     control.addVerifyKeyListener(event -> {
-      if (ScrolledColumn.of(control).scroll(event.keyCode, event.stateMask)) {
+      if (ScrollArea.of(control).scroll(event.keyCode, event.stateMask)) {
         event.doit = false;
       }
     });

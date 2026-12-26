@@ -25,7 +25,7 @@ import org.eclipse.swt.widgets.TableItem;
 import com.anaptecs.jeaf.live.markdown.MarkdownText;
 
 /**
- * Proposes users after an @ in a text field. Same behavior as in diff.js.
+ * Proposes users after an @ in a text field.
  */
 final class MentionPopup {
   private static final Pattern MENTION =

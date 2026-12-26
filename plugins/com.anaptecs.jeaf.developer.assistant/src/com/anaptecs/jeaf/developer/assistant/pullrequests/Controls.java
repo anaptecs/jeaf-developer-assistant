@@ -1,5 +1,8 @@
 package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.FormatStyle;
 import java.util.function.Supplier;
 
 import org.eclipse.core.runtime.Platform;
@@ -21,9 +24,9 @@ import org.eclipse.ui.forms.widgets.Hyperlink;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.EclipseFonts.FontUser;
 
 /**
- * Creates the controls of the overview with the fonts and colors of Eclipse.
+ * Creates controls with the fonts and colors of Eclipse.
  */
-final class OverviewControls {
+final class Controls {
   private static final Color GOOD = new Color(45, 164, 78);
 
   private static final Color BAD = new Color(229, 83, 75);
@@ -51,13 +54,16 @@ final class OverviewControls {
    */
   static final int LABEL_MARGIN = Platform.OS.isMac() ? 2 : 0;
 
-  private OverviewControls( ) {
+  static final DateTimeFormatter DATE =
+      DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withZone(ZoneId.systemDefault());
+
+  private Controls( ) {
   }
 
   static Composite composite( Composite parent, Layout layout ) {
     Composite composite = new Composite(parent, SWT.NONE);
     composite.setLayout(layout);
-    OverviewColors.follow(composite);
+    ControlColors.follow(composite);
     focusColumnOnClick(composite);
     return composite;
   }
@@ -74,7 +80,7 @@ final class OverviewControls {
    */
   static Label label( Composite parent, String text, int style ) {
     Label label = createLabel(parent, text, style);
-    OverviewColors.follow(label);
+    ControlColors.follow(label);
     return label;
   }
 
@@ -83,7 +89,7 @@ final class OverviewControls {
    */
   static Label label( Composite parent, String text, int style, Supplier<Color> color ) {
     Label label = createLabel(parent, text, style);
-    OverviewColors.follow(label, color);
+    ControlColors.follow(label, color);
     return label;
   }
 
@@ -97,7 +103,7 @@ final class OverviewControls {
   }
 
   static Label muted( Composite parent, String text, int style ) {
-    return label(parent, text, style, OverviewControls::getMutedColor);
+    return label(parent, text, style, Controls::getMutedColor);
   }
 
   static Color getMutedColor( ) {
@@ -120,7 +126,7 @@ final class OverviewControls {
   static Hyperlink link( Composite parent, String text, int style, Runnable action ) {
     Link link = new Link(parent, style);
     link.setText(text);
-    OverviewColors.follow(link, ( ) -> JFaceColors.getHyperlinkText(parent.getDisplay()));
+    ControlColors.follow(link, ( ) -> JFaceColors.getHyperlinkText(parent.getDisplay()));
     link.setCursor(parent.getDisplay().getSystemCursor(SWT.CURSOR_HAND));
     link.addHyperlinkListener(IHyperlinkListener.linkActivatedAdapter(event -> action.run()));
     EclipseFonts.follow(link, JFaceResources.DIALOG_FONT, link::setFont);
@@ -187,6 +193,6 @@ final class OverviewControls {
   }
 
   private static void focusColumnOnClick( Control control ) {
-    control.addListener(SWT.MouseDown, event -> ScrolledColumn.of(control).setFocus());
+    control.addListener(SWT.MouseDown, event -> ScrollArea.of(control).setFocus());
   }
 }
