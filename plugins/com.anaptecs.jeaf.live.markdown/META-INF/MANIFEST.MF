@@ -8,6 +8,9 @@ Bundle-License: Apache-2.0;link="https://www.apache.org/licenses/LICENSE-2.0"
 Require-Bundle: org.eclipse.ui,
  org.eclipse.core.runtime,
  org.eclipse.jface.text,
+ org.eclipse.ui.editors,
+ org.eclipse.ui.workbench.texteditor,
+ org.eclipse.jdt.ui;resolution:=optional,
  org.eclipse.tm4e.core;resolution:=optional,
  org.eclipse.tm4e.registry;resolution:=optional,
  org.eclipse.tm4e.ui;resolution:=optional

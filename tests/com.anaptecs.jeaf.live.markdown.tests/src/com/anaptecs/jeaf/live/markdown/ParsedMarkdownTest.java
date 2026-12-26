@@ -157,4 +157,29 @@ class ParsedMarkdownTest {
     assertEquals(0, attributes("Text\n-", "Text"));
     assertEquals(TextAttributes.BOLD | 2 << TextAttributes.HEADING_SHIFT, attributes("Text\n--", "Text"));
   }
+
+  /**
+   * Blanks at the end of a line are ignored.
+   */
+  private static void assertPlainText( String expected, String markdown, Map<String, String> links ) {
+    String text = new ParsedMarkdown(markdown, true, null, new TextLinks(links)).getPlainText();
+    assertEquals(markdown.length(), text.length());
+    assertEquals(expected, text.replaceAll(" +(?=\n|$)", ""));
+  }
+
+  @Test
+  void plainText( ) {
+    assertPlainText("  Title\n\n  One   two      .", "# Title\n\n- One **two** `x`.", Map.of());
+    assertPlainText("One\n\n\n\n\n\nTwo", "One\n\n```java\nint x;\n```\n\nTwo", Map.of());
+    // Links, pictures and addresses
+    assertPlainText("a", "a [text](https://example.org) ![picture](x.png) https://example.org/abc", Map.of());
+    assertPlainText("a       b", "a x@y.z b", Map.of());
+    // Names of users and symbols
+    assertPlainText("Hi           and        b", "Hi @some-one and &nbsp; b", Map.of());
+    assertPlainText("Hi      b", "Hi some b", Map.of("some", "https://example.org"));
+    // Tags
+    assertPlainText("a    b     c", "a <b>b</b> c", Map.of());
+    // Tables
+    assertPlainText("  One   Two\n\n  a", "| One | Two |\n|---|---|\n| a | `x` https://example.org |", Map.of());
+  }
 }

@@ -1,5 +1,6 @@
 package com.anaptecs.jeaf.developer.assistant.markdown;
 
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -31,6 +32,11 @@ public final class MarkdownContextMenu {
   private String link;
 
   /**
+   * Actions for the misspelled word for which the menu was opened.
+   */
+  private List<IAction> spelling = List.of();
+
+  /**
    * Adds the menu to a text that undoes its changes itself, for example in a dialog.
    */
   public static void install( MarkdownText text ) {
@@ -54,6 +60,10 @@ public final class MarkdownContextMenu {
     MenuManager menu = new MenuManager();
     menu.setRemoveAllWhenShown(true);
     menu.addMenuListener(manager -> {
+      if (!spelling.isEmpty()) {
+        spelling.forEach(manager::add);
+        manager.add(new Separator());
+      }
       if (link != null) {
         manager.add(createOpenLink(link));
         manager.add(new Separator());
@@ -75,18 +85,23 @@ public final class MarkdownContextMenu {
       }
       manager.add(toggleSource);
     });
-    text.addListener(SWT.MenuDetect, this::findLink);
+    text.addListener(SWT.MenuDetect, this::findWord);
     text.setMenu(menu.createContextMenu(text));
     text.addDisposeListener(event -> menu.dispose());
   }
 
-  private void findLink( Event event ) {
+  private void findWord( Event event ) {
     Point position = text.toControl(event.x, event.y);
     if (event.detail == SWT.MENU_KEYBOARD) {
       position = text.getLocationAtOffset(text.getCaretOffset());
       position.y += text.getLineHeight(text.getCaretOffset()) / 2;
     }
     link = text.linkAt(position.x, position.y);
+    spelling = text.getSpellingActions(position.x, position.y);
+    if (spelling.isEmpty() && event.detail == SWT.MENU_KEYBOARD) {
+      // Cursor is behind the word
+      spelling = text.getSpellingActions(position.x - 1, position.y);
+    }
   }
 
   private IAction createOpenLink( String address ) {

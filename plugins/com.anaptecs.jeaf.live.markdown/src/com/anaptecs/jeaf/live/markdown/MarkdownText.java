@@ -19,6 +19,7 @@ import java.util.regex.Pattern;
 import org.eclipse.core.runtime.ILog;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
+import org.eclipse.jface.action.IAction;
 import org.eclipse.jface.dialogs.ErrorDialog;
 import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.jface.util.IPropertyChangeListener;
@@ -43,6 +44,7 @@ import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Caret;
 import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Listener;
 import org.eclipse.ui.PartInitException;
@@ -51,6 +53,7 @@ import org.eclipse.ui.PlatformUI;
 import com.anaptecs.jeaf.live.markdown.EditHistory.Edit;
 import com.anaptecs.jeaf.live.markdown.MarkdownSource.ViewChange;
 import com.anaptecs.jeaf.live.markdown.ParsedMarkdown.CodeBlock;
+import com.anaptecs.jeaf.live.markdown.SpellCheck.Misspelling;
 
 /**
  * Text control that shows Markdown formatted. It uses the fonts from the settings of Eclipse.
@@ -93,11 +96,15 @@ public final class MarkdownText extends StyledText {
 
   private final Caret defaultCaret;
 
+  private final Display display = getDisplay();
+
   private final List<Runnable> modeListeners = new ArrayList<>();
 
   private final List<MarkdownChangeListener> changeListeners = new ArrayList<>();
 
   private final SourceCommand sourceCommand;
+
+  private final SpellCheck spelling = new SpellCheck(this);
 
   private MarkdownTheme theme;
 
@@ -159,6 +166,11 @@ public final class MarkdownText extends StyledText {
    * Markdown was changed and has to be parsed again.
    */
   private boolean changed;
+
+  /**
+   * Marks of misspelled words were changed and have to be shown.
+   */
+  private boolean spellingChanged;
 
   private boolean mouseDown;
 
@@ -234,6 +246,7 @@ public final class MarkdownText extends StyledText {
     endComposition();
     source.setText(withUnixLineBreaks(text));
     history.clear();
+    spelling.clear();
     newText = true;
     parse();
     openSections = new HashSet<>(markdown.initiallyOpenSections());
@@ -306,7 +319,9 @@ public final class MarkdownText extends StyledText {
     mode = newMode;
     openSections = new HashSet<>(markdown.initiallyOpenSections());
     applyMode();
+    spelling.clear();
     refresh(true);
+    checkSpelling();
     sourceCommand.update();
     fireModeChanged();
   }
@@ -474,6 +489,8 @@ public final class MarkdownText extends StyledText {
       refresh(false);
     });
     addCaretListener(event -> refresh(false));
+    // The settings or the dictionary may have been changed
+    addListener(SWT.FocusIn, event -> checkSpelling());
     addListener(SWT.FocusOut, event -> {
       endComposition();
       refresh(false);
@@ -502,6 +519,7 @@ public final class MarkdownText extends StyledText {
       remember(start, end, event.newText);
     }
     source.replace(start, end, event.newText);
+    spelling.textChanges(start, end, event.newText.length());
     changed = true;
     changeListeners.forEach(listener -> listener.markdownChanged(start, end - start, event.newText));
   }
@@ -713,6 +731,37 @@ public final class MarkdownText extends StyledText {
   private void parse( ) {
     markdown = new ParsedMarkdown(source.toString(), htmlSupported, theme.getHighlighter(), textLinks);
     changed = false;
+    checkSpelling();
+  }
+
+  void checkSpelling( ) {
+    if (getEditable()) {
+      spelling.start(markdown);
+    }
+  }
+
+  /**
+   * Can be called by any thread.
+   */
+  void spellingChecked( ParsedMarkdown checked, List<Misspelling> misspellings ) {
+    if (!display.isDisposed()) {
+      display.asyncExec(( ) -> {
+        // After a change, the text is checked again
+        if (!isDisposed() && checked == markdown && !changed && getEditable() && spelling.setMisspellings(misspellings)) {
+          spellingChanged = true;
+          refresh(false);
+        }
+      });
+    }
+  }
+
+  /**
+   * @return Actions to correct the misspelled word at a position in this control or to add it to the dictionary, empty if there
+   *         is no such word.
+   */
+  public List<IAction> getSpellingActions( int x, int y ) {
+    int offset = characterAt(x, y);
+    return offset < 0 ? List.of() : spelling.createActions(source.toSource(offset, true));
   }
 
   private void refresh( boolean force ) {
@@ -730,11 +779,13 @@ public final class MarkdownText extends StyledText {
     int[] cursors = mode == MarkdownMode.DISPLAY ? new int[0] : new int[] { anchor, caret };
     BitSet hidden = markdown.createHidden(mode, openSections, cursors);
     updating = true;
-    if (force || newText || source.countChanges(hidden) > 0 || !formatter.isComplete()) {
+    if (force || newText || spellingChanged || source.countChanges(hidden) > 0 || !formatter.isComplete()) {
+      spellingChanged = false;
       setRedraw(false);
       int position = getLocationAtOffset(Math.min(source.toView(caret), getCharCount())).y;
       hide(hidden);
-      formatter.format(new LineFormatter.State(markdown, source, mode, openSections, cursors), theme, availableWidth, force);
+      formatter.format(new LineFormatter.State(markdown, source, mode, openSections, spelling.getRanges(), cursors), theme,
+          availableWidth, force);
       select(anchor, caret);
       // Keep the line with the cursor at the same place, even if lines above appear or disappear
       int difference = getLocationAtOffset(source.toView(caret)).y - position;

@@ -15,6 +15,8 @@ Collection of tools that improve productivity when working with Eclipse.
 - **Markdown Editor:** `.md` files are shown formatted while they are edited. The Markdown characters are only visible at the cursor.
   The context menu or *Cmd+-* / *Ctrl+-* switches to the source. The last choice is used for the next file.
   *Cmd+Click* / *Ctrl+Click* opens links to web pages, headings and other files of the repository. *Find/Replace* searches the complete Markdown, also the parts that are not visible.
+- **Spell Check:** misspelled words are marked in the Markdown Editor and in comments that are shown formatted while they are typed. The context menu suggests corrections and adds words to the dictionary. Code, links and names of users are not checked.
+  It is the spell checker of Eclipse with its settings in *General → Editors → Text Editors → Spelling*, American English by default. If no user defined dictionary is set there, the first word that is added creates one in the workspace.
 - **App Nap (macOS only):** App Nap is switched off while Eclipse is running, so that Eclipse is not throttled in the background.
   The Mac can still go to sleep when idle.
   It can be switched on and off in *Settings → JEAF Developer Assistant*.
@@ -29,6 +31,7 @@ Text control for Eclipse plug-ins that shows Markdown formatted. It is a plug-in
 - **Large pictures:** a click enlarges a picture, *Esc* or another click closes it. `setPictureZoom` switches it off.
 - **Pasting pictures:** `setPictureStore` receives a picture from the clipboard and returns its address.
 - **Look:** follows the fonts and colors of Eclipse, also the dark theme.
+- **Spell check:** misspelled words are marked if the Java tools of Eclipse are installed, as its spell checker is part of them. `getSpellingActions` returns the entries for the context menu.
 - **Code:** is colored if [TM4E](https://github.com/eclipse-tm4e/tm4e) and its language pack are installed.
 
 ```java

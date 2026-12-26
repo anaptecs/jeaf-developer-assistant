@@ -40,6 +40,11 @@ final class TextAttributes {
    */
   static final int SYNTAX = 0xFF << SYNTAX_SHIFT;
 
+  /**
+   * Word that is marked by the spell checker.
+   */
+  static final int MISSPELLED = 1 << 20;
+
   private TextAttributes( ) {
   }
 
