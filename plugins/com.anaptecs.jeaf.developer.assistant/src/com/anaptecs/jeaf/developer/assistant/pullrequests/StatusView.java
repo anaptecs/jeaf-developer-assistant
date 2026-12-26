@@ -44,14 +44,14 @@ final class StatusView extends Composite {
 
   StatusView( Composite parent, PullRequestSession session ) {
     super(parent, SWT.NONE);
-    OverviewColors.follow(this);
+    ControlColors.follow(this);
     this.session = session;
     setLayout(new ColumnLayout(0, 0));
-    addListener(SWT.MouseDown, event -> ScrolledColumn.of(this).setFocus());
-    builds = OverviewControls.composite(this, new ColumnLayout(0, 0));
-    merge = OverviewControls.composite(this, new ColumnLayout(0, 0));
+    addListener(SWT.MouseDown, event -> ScrollArea.of(this).setFocus());
+    builds = Controls.composite(this, new ColumnLayout(0, 0));
+    merge = Controls.composite(this, new ColumnLayout(0, 0));
     merge.setLayoutData(new Item(1.85, 0));
-    reviewers = OverviewControls.composite(this, new ColumnLayout(0, 0));
+    reviewers = Controls.composite(this, new ColumnLayout(0, 0));
     reviewers.setLayoutData(new Item(1.85, 0));
   }
 
@@ -72,18 +72,18 @@ final class StatusView extends Composite {
    */
   void update( PullRequestDetails details ) {
     if (shown == null || !shown.checks().equals(details.checks()) || !shown.unloadedBuilds().equals(details.unloadedBuilds())) {
-      OverviewControls.clear(builds);
-      OverviewControls.title(builds, "Builds", -1);
+      Controls.clear(builds);
+      Controls.title(builds, "Builds", -1);
       addBuilds(details);
     }
     if (shown == null || !shown.mergeability().equals(details.mergeability())) {
-      OverviewControls.clear(merge);
-      OverviewControls.title(merge, "Merge", -1);
+      Controls.clear(merge);
+      Controls.title(merge, "Merge", -1);
       addMergeability(details.mergeability());
     }
     if (shown == null || !shown.reviewers().equals(details.reviewers())) {
-      OverviewControls.clear(reviewers);
-      OverviewControls.title(reviewers, "Reviewers", details.reviewers().size());
+      Controls.clear(reviewers);
+      Controls.title(reviewers, "Reviewers", details.reviewers().size());
       addReviewers(details.reviewers());
     }
     shown = details;
@@ -97,7 +97,7 @@ final class StatusView extends Composite {
     List<Check> latest = checks.latest();
     Map<String, Builds> unloaded = details.unloadedBuilds();
     if (latest.isEmpty() && unloaded.isEmpty()) {
-      OverviewControls.muted(builds, "No builds", SWT.NONE).setLayoutData(ROWS);
+      Controls.muted(builds, "No builds", SWT.NONE).setLayoutData(ROWS);
       return;
     }
     if (!latest.isEmpty()) {
@@ -121,7 +121,7 @@ final class StatusView extends Composite {
   private void addUnloadedBuilds( List<Check> earlier, Map<String, Builds> unloaded ) {
     int count = earlier.size() + unloaded.values().stream().mapToInt(Builds::count).sum();
     ExpandableComposite section =
-        addCollapsed(earlierBuildsTitle(count), content -> OverviewControls.muted(content, "Loading...", SWT.NONE));
+        addCollapsed(earlierBuildsTitle(count), content -> Controls.muted(content, "Loading...", SWT.NONE));
     Composite content = (Composite) section.getClient();
     boolean[] requested = new boolean[1];
     section.addExpansionListener(IExpansionListener.expansionStateChangedAdapter(event -> {
@@ -131,11 +131,11 @@ final class StatusView extends Composite {
           if (section.isDisposed()) {
             return;
           }
-          OverviewControls.clear(content);
+          Controls.clear(content);
           if (loaded.error() != null) {
             // They are requested again when the section is expanded the next time
             requested[0] = false;
-            OverviewControls.label(content, "Unable to load the builds: " + loaded.error(), SWT.WRAP);
+            Controls.label(content, "Unable to load the builds: " + loaded.error(), SWT.WRAP);
           }
           else {
             List<Check> all = new ArrayList<>(earlier);
@@ -155,12 +155,12 @@ final class StatusView extends Composite {
     section.setText(title);
     section.setLayoutData(new Item(0.31, 0));
     // Triangle
-    OverviewColors.follow(section);
+    ControlColors.follow(section);
     for (Control label : section.getChildren()) {
-      OverviewColors.follow(label, OverviewControls::getMutedColor);
+      ControlColors.follow(label, Controls::getMutedColor);
     }
     EclipseFonts.follow(section, JFaceResources.DIALOG_FONT, section::setFont);
-    Composite content = OverviewControls.composite(section, new ColumnLayout(0, 0.31));
+    Composite content = Controls.composite(section, new ColumnLayout(0, 0.31));
     contentCreator.accept(content);
     section.setClient(content);
     // Otherwise its links would get the focus
@@ -170,41 +170,41 @@ final class StatusView extends Composite {
   }
 
   private static Composite addChecks( Composite parent, List<Check> checks ) {
-    Composite table = OverviewControls.table(parent, 3);
+    Composite table = Controls.table(parent, 3);
     for (Check check : checks) {
-      OverviewControls.symbol(table, check.state() == CheckState.SUCCESSFUL, check.state() == CheckState.FAILED);
-      OverviewControls.webLink(table, check.name(), check.url(), SWT.WRAP);
-      OverviewControls.label(table, check.state().label, SWT.NONE);
+      Controls.symbol(table, check.state() == CheckState.SUCCESSFUL, check.state() == CheckState.FAILED);
+      Controls.webLink(table, check.name(), check.url(), SWT.WRAP);
+      Controls.label(table, check.state().label, SWT.NONE);
     }
     return table;
   }
 
   private void addMergeability( Mergeability mergeability ) {
     MergeState state = mergeability.state();
-    Composite status = OverviewControls.table(merge, 2);
+    Composite status = Controls.table(merge, 2);
     status.setLayoutData(ROWS);
-    OverviewControls.symbol(status, state == MergeState.MERGEABLE || state == MergeState.MERGED,
+    Controls.symbol(status, state == MergeState.MERGEABLE || state == MergeState.MERGED,
         state != MergeState.UNKNOWN && state != MergeState.CHECKING);
-    OverviewControls.label(status, state.label, SWT.NONE);
+    Controls.label(status, state.label, SWT.NONE);
     if (!mergeability.reasons().isEmpty()) {
-      Composite reasons = OverviewControls.table(merge, 2);
+      Composite reasons = Controls.table(merge, 2);
       reasons.setLayoutData(new Item(0.31, 1.23));
       for (String reason : mergeability.reasons()) {
-        OverviewControls.label(reasons, "•", SWT.NONE);
-        OverviewControls.label(reasons, reason, SWT.WRAP);
+        Controls.label(reasons, "•", SWT.NONE);
+        Controls.label(reasons, reason, SWT.WRAP);
       }
     }
   }
 
   private void addReviewers( List<Reviewer> unsorted ) {
-    Composite table = OverviewControls.table(reviewers, 3);
+    Composite table = Controls.table(reviewers, 3);
     table.setLayoutData(ROWS);
     unsorted.stream().sorted(Comparator.comparing(Reviewer::status).thenComparing(Reviewer::name, Collator.getInstance()))
         .forEach(reviewer -> {
           ReviewStatus status = reviewer.status();
-          OverviewControls.symbol(table, status == ReviewStatus.APPROVED, status == ReviewStatus.CHANGES_REQUESTED);
-          OverviewControls.label(table, reviewer.name(), SWT.NONE);
-          OverviewControls.label(table, status.label, SWT.NONE);
+          Controls.symbol(table, status == ReviewStatus.APPROVED, status == ReviewStatus.CHANGES_REQUESTED);
+          Controls.label(table, reviewer.name(), SWT.NONE);
+          Controls.label(table, status.label, SWT.NONE);
         });
   }
 }

@@ -6,10 +6,12 @@ import java.util.stream.Stream;
 
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.Button;
+import org.eclipse.swt.widgets.Canvas;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Label;
+import org.eclipse.ui.forms.widgets.AbstractHyperlink;
 import org.eclipse.ui.forms.widgets.ExpandableComposite;
 import org.eclipse.ui.forms.widgets.Hyperlink;
 import org.eclipse.ui.forms.widgets.ToggleHyperlink;
@@ -52,7 +54,7 @@ final class TestControls {
     return all(root, Hyperlink.class).stream().filter(link -> text.equals(link.getText())).toList();
   }
 
-  static void click( Hyperlink link ) {
+  static void click( AbstractHyperlink link ) {
     pressEnter(link);
   }
 
@@ -77,5 +79,24 @@ final class TestControls {
 
   static void press( Control root, String button ) {
     button(root, button).notifyListeners(SWT.Selection, new Event());
+  }
+
+  /**
+   * Selects lines of a diff with the mouse in order to comment on them.
+   */
+  static void gutter( DiffView view, int firstLine, int lastLine ) {
+    Canvas gutter = Stream.of(view.getChildren()).filter(Canvas.class::isInstance).map(Canvas.class::cast).findFirst().orElseThrow();
+    int x = view.getLeftMargin() - 5;
+    gutter.notifyListeners(SWT.MouseDown, mouseEvent(view, x, firstLine));
+    gutter.notifyListeners(SWT.MouseMove, mouseEvent(view, x, lastLine));
+    gutter.notifyListeners(SWT.MouseUp, mouseEvent(view, x, lastLine));
+  }
+
+  static Event mouseEvent( DiffView view, int x, int line ) {
+    Event event = new Event();
+    event.button = 1;
+    event.x = x;
+    event.y = view.getLinePixel(line) + view.getLineVerticalIndent(line) + 1;
+    return event;
   }
 }

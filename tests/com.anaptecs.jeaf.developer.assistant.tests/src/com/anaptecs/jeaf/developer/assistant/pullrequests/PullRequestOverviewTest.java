@@ -147,7 +147,7 @@ class PullRequestOverviewTest {
               new CommentThread("T2", new Anchor("pom.xml", Side.NEW, 0, Side.NEW, 0, false), false,
                   List.of(comment("3", CommentKind.LINE, false, "Version"))),
               thread(comment("4", CommentKind.REVIEW, true, "Review")))));
-      String date = PullRequestPage.DATE.format(DATE);
+      String date = Controls.DATE.format(DATE);
       assertEquals(List.of("Description", "Some **text**", "Comments", "4", //
           "A.java:3-5", "src/a (outdated)", "[Resolved]", "ben", date, "Why?", "jane", date, "Edit", "Delete", "Because", //
           "pom.xml", "", "ben", date, "Version", //
@@ -407,17 +407,17 @@ class PullRequestOverviewTest {
       show(details("Text", List.of(new Reviewer("anna", ReviewStatus.APPROVED)), MERGEABLE, List.of(), List.of()));
       StatusView status = first(StatusView.class);
       DiscussionView discussion = first(DiscussionView.class);
-      assertNotSame(ScrolledColumn.of(status), ScrolledColumn.of(discussion));
+      assertNotSame(ScrollArea.of(status), ScrollArea.of(discussion));
       assertEquals(2, TestControls.all(overview, ScrolledColumn.class).size());
 
       // Status is shown first if there is not enough space
       setWidth(50);
       assertEquals(1, TestControls.all(overview, ScrolledColumn.class).size());
-      assertSame(ScrolledColumn.of(status), ScrolledColumn.of(discussion));
+      assertSame(ScrollArea.of(status), ScrollArea.of(discussion));
       assertTrue(status.getLocation().y + status.getSize().y < discussion.getLocation().y);
       assertEquals(status.getSize().x, discussion.getSize().x);
       setWidth(80);
-      assertNotSame(ScrolledColumn.of(status), ScrolledColumn.of(discussion));
+      assertNotSame(ScrollArea.of(status), ScrollArea.of(discussion));
     });
   }
 
@@ -469,7 +469,7 @@ class PullRequestOverviewTest {
   }
 
   private int statusWidth( ) {
-    return ScrolledColumn.of(first(StatusView.class)).getSize().x;
+    return ((ScrolledColumn) ScrollArea.of(first(StatusView.class))).getSize().x;
   }
 
   private Canvas divider( ) {
@@ -496,8 +496,8 @@ class PullRequestOverviewTest {
       List<Reviewer> reviewers = IntStream.range(0, 60).mapToObj(i -> new Reviewer("R" + i, ReviewStatus.PENDING)).toList();
       PullRequestDetails details = details("Line\n\n".repeat(60), reviewers, MERGEABLE, List.of(), List.of());
       show(details);
-      ScrolledColumn main = ScrolledColumn.of(first(DiscussionView.class));
-      ScrolledColumn side = ScrolledColumn.of(first(StatusView.class));
+      ScrolledColumn main = (ScrolledColumn) ScrollArea.of(first(DiscussionView.class));
+      ScrolledColumn side = (ScrolledColumn) ScrollArea.of(first(StatusView.class));
       // Keys also work in the texts
       Event event = new Event();
       event.keyCode = SWT.PAGE_DOWN;
@@ -547,7 +547,7 @@ class PullRequestOverviewTest {
       });
       // The shell is too narrow for two columns now
       waitFor(( ) -> first(StatusView.class).getSize().y > height.get(), "Size was not changed");
-      UI.run(( ) -> assertSame(ScrolledColumn.of(first(StatusView.class)), ScrolledColumn.of(first(DiscussionView.class))));
+      UI.run(( ) -> assertSame(ScrollArea.of(first(StatusView.class)), ScrollArea.of(first(DiscussionView.class))));
     }
     finally {
       UI.run(( ) -> fonts.put(JFaceResources.DIALOG_FONT, font.get()));
@@ -574,7 +574,7 @@ class PullRequestOverviewTest {
     });
     waitFor(( ) -> background.equals(first(MarkdownText.class).getBackground())
         && background.equals(label("Description").getBackground()) && foreground.equals(label("Description").getForeground())
-        && OverviewControls.getMutedColor().equals(label("1").getForeground()), "Colors were not changed");
+        && Controls.getMutedColor().equals(label("1").getForeground()), "Colors were not changed");
   }
 
   private static void waitFor( Callable<Boolean> condition, String message ) throws Exception {

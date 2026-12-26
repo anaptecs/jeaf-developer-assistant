@@ -724,7 +724,7 @@ final class BitbucketServer implements PullRequestServer {
   }
 
   private static RichText toText( String markdown ) {
-    return new RichText(markdown, Markdown.toHtml(markdown));
+    return new RichText(markdown, "");
   }
 
   private static Anchor toAnchor( JsonObject anchor ) {

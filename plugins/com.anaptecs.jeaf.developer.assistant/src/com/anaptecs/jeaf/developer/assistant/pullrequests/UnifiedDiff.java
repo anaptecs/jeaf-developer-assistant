@@ -23,7 +23,7 @@ record UnifiedDiff(List<Row> rows, String message) {
   static final int CONTEXT_LINES = 3;
 
   /**
-   * The browser gets slow with more lines.
+   * More lines take too long.
    */
   private static final int MAX_LINES = 50000;
 

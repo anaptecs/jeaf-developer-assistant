@@ -41,20 +41,20 @@ final class DiscussionView extends Composite {
    */
   DiscussionView( Composite parent, PullRequestSession session, Consumer<String> threadOpener ) {
     super(parent, SWT.NONE);
-    OverviewColors.follow(this);
+    ControlColors.follow(this);
     this.session = session;
     this.threadOpener = threadOpener;
     setLayout(new ColumnLayout(0, 0));
-    addListener(SWT.MouseDown, event -> ScrolledColumn.of(this).setFocus());
-    OverviewControls.title(this, "Description", -1);
-    noDescription = OverviewControls.muted(this, "No description", SWT.NONE);
+    addListener(SWT.MouseDown, event -> ScrollArea.of(this).setFocus());
+    Controls.title(this, "Description", -1);
+    noDescription = Controls.muted(this, "No description", SWT.NONE);
     noDescription.setLayoutData(new Item(0.62, 0));
     description = new ServerText(this, session);
     description.getControl().setLayoutData(new Item(0.62, 0));
-    commentsTitle = OverviewControls.composite(this, new ColumnLayout(0, 0));
+    commentsTitle = Controls.composite(this, new ColumnLayout(0, 0));
     commentsTitle.setLayoutData(new Item(1.85, 0));
-    threads = OverviewControls.composite(this, new ColumnLayout(0, 0));
-    commits = OverviewControls.composite(this, new ColumnLayout(0, 0));
+    threads = Controls.composite(this, new ColumnLayout(0, 0));
+    commits = Controls.composite(this, new ColumnLayout(0, 0));
     commits.setLayoutData(new Item(1.85, 0));
   }
 
@@ -66,21 +66,21 @@ final class DiscussionView extends Composite {
     updateThreads(details.threads());
     if (!Objects.equals(shownCommits, details.commits())) {
       shownCommits = details.commits();
-      OverviewControls.clear(commits);
-      OverviewControls.title(commits, "Commits", shownCommits.size());
+      Controls.clear(commits);
+      Controls.title(commits, "Commits", shownCommits.size());
       addCommits();
     }
   }
 
   private void updateThreads( List<CommentThread> newThreads ) {
-    OverviewControls.clear(commentsTitle);
-    OverviewControls.title(commentsTitle, "Comments", newThreads.stream().mapToInt(thread -> thread.comments().size()).sum());
+    Controls.clear(commentsTitle);
+    Controls.title(commentsTitle, "Comments", newThreads.stream().mapToInt(thread -> thread.comments().size()).sum());
     List<ThreadView> oldViews = new ArrayList<>(threadViews);
     threadViews.clear();
     for (CommentThread thread : newThreads) {
       ThreadView view = oldViews.stream().filter(other -> other.shows(thread)).findFirst().orElse(null);
       if (view == null) {
-        view = new ThreadView(threads, session, threadOpener);
+        view = new OverviewThreadView(threads, session, threadOpener);
         view.setLayoutData(new Item(0.77, 0));
       }
       else {
@@ -111,13 +111,13 @@ final class DiscussionView extends Composite {
   }
 
   private void addCommits( ) {
-    Composite table = OverviewControls.table(commits, 4);
+    Composite table = Controls.table(commits, 4);
     table.setLayoutData(new Item(0.46, 0));
     for (Commit commit : shownCommits) {
-      OverviewControls.codeLink(table, commit.id(), commit.url());
-      OverviewControls.label(table, commit.message(), SWT.WRAP);
-      OverviewControls.label(table, commit.author(), SWT.NONE);
-      OverviewControls.muted(table, PullRequestPage.DATE.format(commit.created()), SWT.NONE);
+      Controls.codeLink(table, commit.id(), commit.url());
+      Controls.label(table, commit.message(), SWT.WRAP);
+      Controls.label(table, commit.author(), SWT.NONE);
+      Controls.muted(table, Controls.DATE.format(commit.created()), SWT.NONE);
     }
   }
 

@@ -1,7 +1,6 @@
 package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -32,10 +31,9 @@ import org.eclipse.jface.viewers.StyledString;
 import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.jgit.diff.DiffEntry.ChangeType;
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.SWTException;
-import org.eclipse.swt.browser.ProgressListener;
 import org.eclipse.swt.custom.CLabel;
 import org.eclipse.swt.custom.SashForm;
+import org.eclipse.swt.custom.StackLayout;
 import org.eclipse.swt.custom.ViewForm;
 import org.eclipse.swt.events.ControlAdapter;
 import org.eclipse.swt.events.ControlEvent;
@@ -44,31 +42,22 @@ import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Link;
+import org.eclipse.swt.widgets.Text;
 import org.eclipse.swt.widgets.Tree;
 import org.eclipse.ui.ISharedImages;
 import org.eclipse.ui.PlatformUI;
 
-import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Anchor;
-import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CommentKind;
 import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.CommentThread;
-import com.anaptecs.jeaf.developer.assistant.pullrequests.PullRequestDetails.Side;
-import com.google.gson.Gson;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 
 /**
  * Changed files of a pull request. The selected file is shown in one column together with its comments.
  */
-final class PullRequestChanges extends Composite {
+final class PullRequestChanges extends Composite implements ControlColors.Source {
   /**
    * Folder with changed files.
    */
   private record Folder(String name, List<ChangedFile> files) {
   }
-
-  private static final Gson GSON = new Gson();
 
   private final PullRequestSession session;
 
@@ -76,7 +65,14 @@ final class PullRequestChanges extends Composite {
 
   private final TreeViewer tree;
 
-  private final PageBrowser page;
+  private final StackLayout stack = new StackLayout();
+
+  private final Composite content;
+
+  /**
+   * Shown if there are no changes.
+   */
+  private final Text message;
 
   /**
    * Provides the icons for added and deleted files.
@@ -119,34 +115,24 @@ final class PullRequestChanges extends Composite {
    */
   private String startThread;
 
-  private final PeopleSearch peopleSearch;
+  /**
+   * Shown file, which is the previous one while another file is loaded, or <code>null</code>.
+   */
+  private FileChanges current;
 
   /**
-   * <code>null</code> until the changes of the file are loaded.
+   * Shown file and all files with texts that were not sent before another file was selected.
    */
-  private UnifiedDiff diff;
-
-  /**
-   * Token of the current page, see {@link PageScript}.
-   */
-  private String token = "";
-
-  private boolean pageLoaded;
+  private final List<FileChanges> openFiles = new ArrayList<>();
 
   /**
    * Comments from the last successful request.
    */
   private List<CommentThread> threads = List.of();
 
-  /**
-   * Texts by file that were not sent before another file was selected.
-   */
-  private final Map<ChangedFile, JsonArray> editors = new HashMap<>();
-
   PullRequestChanges( Composite parent, PullRequestSession session ) {
     super(parent, SWT.NONE);
     this.session = session;
-    peopleSearch = new PeopleSearch(session);
     GridLayoutFactory.fillDefaults().applyTo(this);
     addDisposeListener(event -> icons.dispose());
     sash = new SashForm(this, SWT.VERTICAL);
@@ -164,12 +150,12 @@ final class PullRequestChanges extends Composite {
     ViewForm frame = new ViewForm(sash, SWT.BORDER | SWT.FLAT);
     frame.setTopLeft(createTitle(frame));
     frame.setTopRight(createToolBar(frame));
-    page = new PageBrowser(frame, this::receive);
-    frame.setContent(page);
+    content = new Composite(frame, SWT.NONE);
+    content.setLayout(stack);
+    message = new Text(content, SWT.MULTI | SWT.READ_ONLY | SWT.WRAP);
+    EclipseFonts.follow(message, JFaceResources.DIALOG_FONT, message::setFont);
+    frame.setContent(content);
     sash.setWeights(1, 3);
-    if (page.getBrowser() != null) {
-      page.getBrowser().addProgressListener(ProgressListener.completedAdapter(event -> initialize()));
-    }
     tree.addSelectionChangedListener(event -> {
       if (event.getStructuredSelection().getFirstElement() instanceof ChangedFile selected) {
         select(selected);
@@ -177,6 +163,11 @@ final class PullRequestChanges extends Composite {
     });
     session.addListener(this::updateContent);
     updateContent();
+  }
+
+  @Override
+  public Control getColorReference( ) {
+    return message;
   }
 
   private void updateContent( ) {
@@ -196,21 +187,21 @@ final class PullRequestChanges extends Composite {
     if (loadedFiles.value() == null || loadedFiles.value().isEmpty()) {
       files = List.of();
       file = null;
-      diff = null;
-      pageLoaded = false;
       loading = false;
       tree.setInput(files);
       nameLink.setText("");
       description.setText("");
-      page.showMessage(loadedFiles.isLoading() ? "Loading changes..."
+      showMessage(loadedFiles.isLoading() ? "Loading changes..."
           : loadedFiles.error() != null ? "Unable to load the changes: " + loadedFiles.error()
               : "The pull request contains no changes.");
-      sash.setMaximizedControl(loadedFiles.isLoading() ? null : page.getParent());
+      sash.setMaximizedControl(loadedFiles.isLoading() ? null : content.getParent());
       return;
     }
     sash.setMaximizedControl(null);
     List<Folder> folders = createFolders(loadedFiles.value());
     files = folders.stream().flatMap(folder -> folder.files().stream()).toList();
+    openFiles.stream().filter(openFile -> files.stream().noneMatch(openFile.getFile()::isSameChange)).toList()
+        .forEach(this::close);
     tree.setInput(folders);
     tree.expandAll();
     tree.setSelection(new StructuredSelection(files.get(0)));
@@ -289,7 +280,7 @@ final class PullRequestChanges extends Composite {
    * @param step 1 for the next and -1 for the previous difference.
    */
   void showDifference( int step ) {
-    if (loading || file == null || pageLoaded && evaluateDifference(step, false)) {
+    if (loading || file == null || current != null && current.getView().showDifference(step, false)) {
       return;
     }
     int next = files.indexOf(file) + step;
@@ -315,7 +306,7 @@ final class PullRequestChanges extends Composite {
     }
     CommentThread thread = threads.stream().filter(other -> other.id().equals(id)).findFirst().orElse(null);
     ChangedFile commentedFile = thread == null ? null
-        : files.stream().filter(changedFile -> DiffPage.belongsTo(thread, changedFile)).findFirst().orElse(null);
+        : files.stream().filter(changedFile -> changedFile.isSubjectOf(thread)).findFirst().orElse(null);
     if (commentedFile == null) {
       MessageDialog.openInformation(getShell(), "Pull Request", "The file is no longer part of the changes.");
       return;
@@ -324,13 +315,9 @@ final class PullRequestChanges extends Composite {
     if (loading) {
       startThread = id;
     }
-    else if (pageLoaded) {
-      call("showThread", GSON.toJsonTree(id));
+    else if (current != null) {
+      current.showThread(id);
     }
-  }
-
-  private boolean evaluateDifference( int step, boolean fromEdge ) {
-    return Boolean.TRUE.equals(evaluate("return showDifference(" + step + ", " + fromEdge + ");"));
   }
 
   private TreeViewer createTree( Composite parent ) {
@@ -380,7 +367,7 @@ final class PullRequestChanges extends Composite {
       if (!changedFile.path().equals(changedFile.previousPath())) {
         text.append(" " + changedFile.kind(), StyledString.QUALIFIER_STYLER);
       }
-      long comments = threads.stream().filter(thread -> DiffPage.belongsTo(thread, changedFile))
+      long comments = threads.stream().filter(thread -> changedFile.isSubjectOf(thread))
           .mapToLong(thread -> thread.comments().size()).sum();
       if (comments > 0) {
         text.append(" (" + comments + ")", StyledString.COUNTER_STYLER);
@@ -408,15 +395,16 @@ final class PullRequestChanges extends Composite {
     if (newFile.equals(file)) {
       return;
     }
-    saveEditors();
     file = newFile;
-    diff = null;
-    pageLoaded = false;
-    loading = true;
     startDifference = 0;
     startThread = null;
-    token = "";
     showTitle();
+    FileChanges open = openFiles.stream().filter(openFile -> openFile.getFile().isSameChange(newFile)).findFirst().orElse(null);
+    loading = open == null;
+    if (open != null) {
+      show(open);
+      return;
+    }
     Job job = Job.create("Loading changes of " + newFile.name(), monitor -> {
       Loaded<UnifiedDiff> loaded = Loaded.of(newFile::createDiff);
       PlatformUI.getWorkbench().getDisplay().asyncExec(( ) -> {
@@ -442,41 +430,68 @@ final class PullRequestChanges extends Composite {
   }
 
   private void show( Loaded<UnifiedDiff> loaded ) {
-    if (loaded.error() != null) {
-      loading = false;
-      page.showMessage("Unable to load the changes: " + loaded.error());
-      return;
-    }
-    diff = loaded.value();
-    token = PageScript.createToken();
-    String newToken = token;
-    UnifiedDiff newDiff = diff;
-    loading = page.getBrowser() != null;
-    page.showPage(colors -> DiffPage.create(newDiff, newToken, !session.isGitHub(), colors));
-  }
-
-  /**
-   * Adds the comments after the page was loaded.
-   */
-  private void initialize( ) {
-    // Also called for the empty page at the beginning
-    if (pageLoaded || diff == null || !Boolean.TRUE.equals(evaluate("return typeof TOKEN !== 'undefined' && TOKEN === '"
-        + token + "'"))) {
-      return;
-    }
-    pageLoaded = true;
-    updatePage();
-    JsonArray saved = editors.remove(file);
-    if (saved != null) {
-      call("restoreEditors", saved);
-    }
     loading = false;
+    if (loaded.error() != null) {
+      showMessage("Unable to load the changes: " + loaded.error());
+      return;
+    }
+    FileChanges changes = new FileChanges(content, file, loaded.value(), session, this::finished);
+    openFiles.add(changes);
+    show(changes);
+    changes.update(threads);
     if (startDifference != 0) {
-      evaluateDifference(startDifference, true);
+      int step = startDifference;
+      changes.getView().runAfterLayout(( ) -> changes.getView().showDifference(step, true));
     }
     if (startThread != null) {
-      call("showThread", GSON.toJsonTree(startThread));
+      changes.showThread(startThread);
     }
+  }
+
+  private void show( FileChanges changes ) {
+    current = changes;
+    setTopControl(changes.getView());
+    closeUnused();
+  }
+
+  private void showMessage( String text ) {
+    current = null;
+    message.setText(text);
+    setTopControl(message);
+    closeUnused();
+  }
+
+  private void setTopControl( Control control ) {
+    boolean focus = stack.topControl instanceof DiffView view && isFocused(view);
+    // Otherwise another control would get the focus as soon as the other one is hidden
+    control.setVisible(true);
+    stack.topControl = control;
+    content.layout();
+    if (focus) {
+      control.setFocus();
+    }
+  }
+
+  private static boolean isFocused( Control control ) {
+    Control focus = control.getDisplay().getFocusControl();
+    while (focus != null && focus != control) {
+      focus = focus.getParent();
+    }
+    return focus != null;
+  }
+
+  private void closeUnused( ) {
+    openFiles.stream().filter(openFile -> openFile != current && !openFile.hasUnsentText()).toList().forEach(this::close);
+  }
+
+  private void close( FileChanges openFile ) {
+    if (openFile == current) {
+      current = null;
+      message.setText("");
+      setTopControl(message);
+    }
+    openFiles.remove(openFile);
+    openFile.dispose();
   }
 
   private void updateThreads( ) {
@@ -485,144 +500,18 @@ final class PullRequestChanges extends Composite {
       threads = details.threads();
       tree.refresh();
     }
-    updatePage();
-  }
-
-  private void updatePage( ) {
-    if (pageLoaded) {
-      PullRequestDetails details = session.details().value();
-      boolean canComment = details != null && details.open() && !session.hasNewCommits();
-      // GitHub only allows one unfinished review
-      boolean commentNow = details != null && !(session.isGitHub() && details.reviewStarted());
-      String notice = session.details().error() != null ? "Unable to load the comments: " + session.details().error()
-          : session.hasNewCommits() ? PullRequestServer.NEW_COMMITS : "";
-      call("update", DiffPage.createState(file, diff, threads, canComment, commentNow, notice));
-    }
-  }
-
-  private void call( String function, JsonElement... arguments ) {
-    StringBuilder script = new StringBuilder(function).append('(');
-    for (int i = 0; i < arguments.length; i++) {
-      script.append(i > 0 ? "," : "").append(GSON.toJson(arguments[i]));
-    }
-    page.getBrowser().execute(script.append(");").toString());
-  }
-
-  private Object evaluate( String script ) {
-    try {
-      return page.getBrowser().evaluate(script);
-    }
-    catch (SWTException e) {
-      // Page has no script yet
-      return null;
-    }
-  }
-
-  private void saveEditors( ) {
-    if (pageLoaded && evaluate("return JSON.stringify(saveEditors());") instanceof String json) {
-      JsonArray saved = JsonParser.parseString(json).getAsJsonArray();
-      if (!saved.isEmpty()) {
-        editors.put(file, saved);
-      }
-    }
+    closeUnused();
+    openFiles.forEach(openFile -> openFile.update(threads));
   }
 
   /**
-   * Executes an action of the script.
+   * Another file may be shown after a text was sent.
    */
-  private void receive( String address ) {
-    JsonObject message = PageScript.parse(address, token);
-    if (message == null) {
-      return;
+  private void finished( FileChanges changes, String error ) {
+    if (error != null && changes != current) {
+      MessageDialog.openError(getShell(), "Pull Request",
+          "The comment on " + changes.getFile().name() + " was not sent. Its text is still there.\n\n" + error);
     }
-    // The browser is still busy with the address
-    getDisplay().asyncExec(( ) -> {
-      if (!isDisposed()) {
-        execute(message);
-      }
-    });
-  }
-
-  private void execute( JsonObject message ) {
-    PullRequest pullRequest = session.pullRequest();
-    String text = JsonClient.text(message, "text");
-    boolean draft = message.has("draft") && message.get("draft").getAsBoolean();
-    String thread = JsonClient.text(message, "thread");
-    String comment = JsonClient.text(message, "comment");
-    switch (JsonClient.text(message, "action")) {
-      case "comment" -> {
-        Anchor anchor = new Anchor(file.path(), Side.valueOf(JsonClient.text(message, "startSide")),
-            message.get("startLine").getAsInt(), Side.valueOf(JsonClient.text(message, "side")),
-            message.get("line").getAsInt(), false);
-        NewComment newComment = new NewComment(anchor, file.previousPath(), text, draft);
-        String headCommit = session.details().value().headCommit();
-        submit(message, "Commenting on", !draft,
-            ( server, login ) -> server.addComment(pullRequest, headCommit, newComment, login));
-      }
-      case "reply" -> submit(message, "Commenting on", !draft,
-          ( server, login ) -> server.reply(pullRequest, thread, text, draft, login));
-      case "edit" -> submit(message, "Changing comment of", false,
-          ( server, login ) -> server.editComment(pullRequest, CommentKind.LINE, comment, text, login));
-      case "delete" -> {
-        if (MessageDialog.openConfirm(getShell(), "Delete Comment", "Do you want to delete this comment?")) {
-          change("Deleting comment of", ( server, login ) -> server.deleteComment(pullRequest, CommentKind.LINE, comment, login), true);
-        }
-      }
-      case "resolve" -> {
-        boolean resolved = message.get("resolved").getAsBoolean();
-        change("Changing comment of", ( server, login ) -> server.resolve(pullRequest, thread, resolved, login), false);
-      }
-      case "people" -> findPeople(JsonClient.text(message, "query"));
-      case "open" -> LocalFiles.open(file, message.get("line").getAsInt());
-      default -> throw new IllegalArgumentException(message.toString());
-    }
-  }
-
-  private void findPeople( String query ) {
-    peopleSearch.find(query, ( people, message ) -> {
-      if (!isDisposed() && pageLoaded) {
-        call("showPeople", GSON.toJsonTree(query), GSON.toJsonTree(people), GSON.toJsonTree(message));
-      }
-    });
-  }
-
-  private void change( String name, PullRequestLoader.Change change, boolean visible ) {
-    session.changeComment(name, change, visible, error -> {
-      if (error != null) {
-        MessageDialog.openError(getShell(), "Pull Request", error);
-      }
-    });
-  }
-
-  /**
-   * Sends the text of an editor. Afterwards the editor is closed or shows the error.
-   */
-  private void submit( JsonObject message, String name, boolean visible, PullRequestLoader.Change change ) {
-    ChangedFile commentedFile = file;
-    String editor = JsonClient.text(message, "editor");
-    session.changeComment(name, change, visible, error -> {
-      if (commentedFile.equals(file) && pageLoaded) {
-        call("finished", GSON.toJsonTree(editor), GSON.toJsonTree(error));
-        return;
-      }
-      // Another file is shown in the meantime
-      for (JsonElement saved : List.copyOf(editors.getOrDefault(commentedFile, new JsonArray()).asList())) {
-        JsonObject savedEditor = saved.getAsJsonObject();
-        if (editor.equals(JsonClient.text(savedEditor, "id"))) {
-          if (error == null) {
-            editors.get(commentedFile).remove(saved);
-          }
-          else {
-            savedEditor.addProperty("busy", false);
-            savedEditor.addProperty("error", error);
-          }
-        }
-      }
-      if (error != null) {
-        MessageDialog.openError(getShell(), "Pull Request",
-            "The comment on " + commentedFile.name() + " was not sent. Its text is still there.\n\n" + error);
-      }
-    });
   }
 
   @Override

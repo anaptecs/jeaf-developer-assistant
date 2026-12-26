@@ -9,6 +9,7 @@ import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Layout;
+import org.eclipse.ui.forms.widgets.Twistie;
 
 /**
  * Table with columns that are as wide as their longest text. If there is not enough space, the widest columns with texts that
@@ -109,14 +110,22 @@ final class TextTableLayout extends Layout {
     for (int row = 0; row < cells.length; row += columns) {
       int x = 0;
       int rowHeight = 0;
+      Control triangle = null;
       for (int i = row; i < Math.min(row + columns, cells.length); i++) {
         int width = widths[i - row];
         Point size = getSize(cells[i], width);
         if (move) {
           cells[i].setBounds(x, y, size.x, size.y);
         }
+        if (cells[i] instanceof Twistie) {
+          triangle = cells[i];
+        }
         x += width + spacing(HORIZONTAL_SPACING);
         rowHeight = Math.max(rowHeight, size.y);
+      }
+      // Lower than the texts
+      if (move && triangle != null) {
+        triangle.setLocation(triangle.getLocation().x, y + (rowHeight - triangle.getSize().y) / 2);
       }
       y += rowHeight + (row + columns < cells.length ? spacing(VERTICAL_SPACING) : 0);
     }

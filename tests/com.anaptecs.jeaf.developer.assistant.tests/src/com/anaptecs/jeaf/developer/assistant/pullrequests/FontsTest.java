@@ -1,6 +1,7 @@
 package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.util.List;
 import java.util.stream.Stream;
@@ -10,6 +11,7 @@ import org.eclipse.jface.resource.FontRegistry;
 import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.FontData;
+import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Combo;
 import org.eclipse.swt.widgets.Composite;
@@ -89,14 +91,19 @@ class FontsTest {
   }
 
   @Test
-  void message( ) {
+  void changes( ) {
     UI.run(( ) -> {
       Shell shell = new Shell();
+      shell.setLayout(new FillLayout());
       try {
-        PageBrowser page = new PageBrowser(shell, text -> {
-        });
-        page.showMessage("Message");
-        assertEquals(List.of(), textsWithOtherSize(page));
+        PullRequestSession session = new PullRequestSession(PULL_REQUEST, null, null);
+        PullRequestChanges changes = new PullRequestChanges(shell, session);
+        assertEquals(List.of(), textsWithOtherSize(changes));
+        FileChanges file = DiffViewTest.fileChanges(changes, session, "a\n", "b\n");
+        file.update(List.of(DiffViewTest.thread("T1", 1, 1, false, true)));
+        TestControls.gutter(file.getView(), 0, 0);
+        assertFalse(TestControls.all(file.getView(), Button.class).isEmpty());
+        assertEquals(List.of(), textsWithOtherSize(file.getView()));
       }
       finally {
         shell.dispose();
