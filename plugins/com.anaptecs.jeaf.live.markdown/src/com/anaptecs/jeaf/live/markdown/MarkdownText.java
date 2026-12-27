@@ -215,7 +215,7 @@ public final class MarkdownText extends StyledText {
     });
     addListener(SWT.Paint, event -> {
       if (theme.isCurrent(this)) {
-        formatter.paintQuotes(event.gc, theme);
+        formatter.paintLeftSide(event.gc, theme);
       }
       else {
         getDisplay().asyncExec(this::updateTheme);
@@ -616,7 +616,7 @@ public final class MarkdownText extends StyledText {
   private boolean continueList( ) {
     int caret = getSourceCaret();
     int line = markdown.lineAt(caret);
-    if (!getEditable() || getSelectionCount() > 0 || markdown.listDepth(line) == 0 || markdown.isCode(line)) {
+    if (!getEditable() || getSelectionCount() > 0 || markdown.listDepth(line, mode) == 0 || markdown.isCode(line, mode)) {
       return false;
     }
     int start = markdown.lineStart(line);
