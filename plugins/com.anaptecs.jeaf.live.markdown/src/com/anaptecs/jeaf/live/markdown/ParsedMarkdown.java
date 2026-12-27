@@ -154,6 +154,9 @@ final class ParsedMarkdown {
     visit(document, 0);
     if (html != null) {
       html.finish();
+      // Tags can change the format of symbols
+      drawings.replaceAll(( offset, drawn ) -> drawn.drawing instanceof Symbol symbol
+          ? new Drawn(new Symbol(symbol.text(), attributes[offset]), drawn.touchStart, drawn.touchEnd) : drawn);
     }
   }
 
@@ -228,12 +231,35 @@ final class ParsedMarkdown {
     return lineStarts[line + 1] - 1;
   }
 
-  int attributesAt( int offset ) {
-    return attributes[offset];
+  int attributesAt( int offset, MarkdownMode mode ) {
+    return isHtmlUsed(mode) && html.isCode(offset) ? attributes[offset] & ~CODE | CODE_BLOCK : attributes[offset];
   }
 
-  int quoteDepth( int line ) {
-    return quoteDepth[line];
+  private boolean isHtmlUsed( MarkdownMode mode ) {
+    return html != null && mode == MarkdownMode.DISPLAY;
+  }
+
+  int quoteDepth( int line, MarkdownMode mode ) {
+    return quoteDepth[line] + (isHtmlUsed(mode) ? html.quoteDepth(line) : 0);
+  }
+
+  int listDepth( int line, MarkdownMode mode ) {
+    return isHtmlUsed(mode) ? Math.max(listDepth[line], html.listDepth(line)) : listDepth[line];
+  }
+
+  boolean isCode( int line, MarkdownMode mode ) {
+    return codeLine[line] || isHtmlCode(line, mode);
+  }
+
+  boolean isHtmlCode( int line, MarkdownMode mode ) {
+    return isHtmlUsed(mode) && html.isCodeLine(line);
+  }
+
+  /**
+   * @return Space between two texts in lines, 0 if there is only the one of the Markdown.
+   */
+  double spaceBetween( int end, int start, MarkdownMode mode ) {
+    return isHtmlUsed(mode) ? html.spaceBetween(end, start) : 0;
   }
 
   int listDepth( int line ) {
@@ -340,7 +366,7 @@ final class ParsedMarkdown {
     for (int line = 0; line < lineCount(); line++) {
       int start = lineStarts[line];
       int end = lineEnd(line);
-      if (codeLine[line] || !isBlank(result, start, end)) {
+      if (isCode(line, MarkdownMode.DISPLAY) || !isBlank(result, start, end)) {
         empty = false;
         visibleEnd = end;
       }

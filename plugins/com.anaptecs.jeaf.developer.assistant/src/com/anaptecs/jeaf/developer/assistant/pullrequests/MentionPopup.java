@@ -14,9 +14,15 @@ import org.eclipse.jface.viewers.StyledString;
 import org.eclipse.jface.viewers.TableViewer;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.VerifyEvent;
+import org.eclipse.swt.graphics.GC;
+import org.eclipse.swt.graphics.Image;
+import org.eclipse.swt.graphics.ImageData;
+import org.eclipse.swt.graphics.ImageDataProvider;
+import org.eclipse.swt.graphics.PaletteData;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.FillLayout;
+import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Listener;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.swt.widgets.Table;
@@ -131,9 +137,13 @@ final class MentionPopup {
     popup.setLocation(caret.x, caret.y + getLineHeight());
     viewer = new TableViewer(popup, SWT.SINGLE | SWT.V_SCROLL | SWT.NO_FOCUS);
     viewer.setContentProvider(ArrayContentProvider.getInstance());
-    viewer.setLabelProvider(new DelegatingStyledCellLabelProvider(new PersonLabelProvider()));
     Table table = viewer.getTable();
     table.setFont(JFaceResources.getDialogFont());
+    // Pictures are drawn above it
+    Image space = createSpace(table);
+    table.addListener(SWT.Dispose, event -> space.dispose());
+    viewer.setLabelProvider(new PersonLabelProvider(space));
+    UserPictures.get().followAll(table);
     table.addListener(SWT.MouseDown, event -> {
       TableItem item = table.getItem(new Point(event.x, event.y));
       if (item != null && item.getData() instanceof Person person) {
@@ -142,7 +152,47 @@ final class MentionPopup {
     });
   }
 
-  private static final class PersonLabelProvider extends LabelProvider implements IStyledLabelProvider {
+  /**
+   * @return Transparent image as high as a line of text.
+   */
+  private static Image createSpace( Table table ) {
+    GC gc = new GC(table);
+    int size = gc.getFontMetrics().getHeight();
+    gc.dispose();
+    return new Image(table.getDisplay(), (ImageDataProvider) zoom -> {
+      ImageData data = new ImageData(size * zoom / 100, size * zoom / 100, 24, new PaletteData(0xFF0000, 0xFF00, 0xFF));
+      data.alphaData = new byte[data.width * data.height];
+      return data;
+    });
+  }
+
+  /**
+   * Login with picture, followed by the full name.
+   */
+  private static final class PersonLabelProvider extends DelegatingStyledCellLabelProvider {
+    PersonLabelProvider( Image space ) {
+      super(new Texts(space));
+    }
+
+    @Override
+    protected void paint( Event event, Object element ) {
+      super.paint(event, element);
+      if (element instanceof Person person) {
+        Rectangle bounds = ((TableItem) event.item).getImageBounds(0);
+        int size = Math.min(bounds.width, bounds.height);
+        UserPictures.get().paint(event.gc, new User(person.login(), person.picture()), bounds.x + (bounds.width - size) / 2,
+            bounds.y + (bounds.height - size) / 2, size);
+      }
+    }
+  }
+
+  private static final class Texts extends LabelProvider implements IStyledLabelProvider {
+    private final Image space;
+
+    Texts( Image space ) {
+      this.space = space;
+    }
+
     @Override
     public StyledString getStyledText( Object element ) {
       if (element instanceof Person person) {
@@ -150,6 +200,11 @@ final class MentionPopup {
         return person.name().isEmpty() ? label : label.append(" " + person.name(), StyledString.QUALIFIER_STYLER);
       }
       return new StyledString(element.toString(), StyledString.QUALIFIER_STYLER);
+    }
+
+    @Override
+    public Image getImage( Object element ) {
+      return element instanceof Person ? space : null;
     }
   }
 

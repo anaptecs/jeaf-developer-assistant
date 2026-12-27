@@ -87,7 +87,7 @@ class DiffViewTest {
   private static CommentThread thread( String id, String path, Side side, int startLine, int line, boolean outdated,
       boolean resolved ) {
     return new CommentThread(id, new Anchor(path, side, startLine, side, line, outdated), resolved,
-        List.of(new Comment(id, CommentKind.LINE, "jane", false, false, Instant.EPOCH, new RichText("Text of " + id, ""))));
+        List.of(new Comment(id, CommentKind.LINE, new User("jane", ""), false, false, Instant.EPOCH, new RichText("Text of " + id, ""))));
   }
 
   /**
@@ -359,7 +359,7 @@ class DiffViewTest {
       FileChanges changes = fileChanges(host, session, "a\n", "b\n");
       for (boolean draft : new boolean[] { true, false }) {
         changes.update(List.of(new CommentThread("T", new Anchor("New.java", Side.NEW, 1, Side.NEW, 1, false), false,
-            List.of(new Comment("C", CommentKind.LINE, "jane", true, draft, Instant.EPOCH, new RichText("Text", ""))))));
+            List.of(new Comment("C", CommentKind.LINE, new User("jane", ""), true, draft, Instant.EPOCH, new RichText("Text", ""))))));
         // Nothing to resolve as long as others don't see the comment
         assertEquals(draft ? List.of("jane", Controls.DATE.format(Instant.EPOCH), "[Not sent yet]", "Edit", "Delete", "Text", "Reply")
             : List.of("jane", Controls.DATE.format(Instant.EPOCH), "Edit", "Delete", "Text", "Reply", "Resolve"),

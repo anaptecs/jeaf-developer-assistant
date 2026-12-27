@@ -53,7 +53,10 @@ record PullRequestDetails(RichText description, String headCommit, String target
     return warnings;
   }
 
-  record Reviewer(String name, ReviewStatus status) {
+  record Reviewer(User user, ReviewStatus status) {
+    String name( ) {
+      return user.name();
+    }
   }
 
   /**
@@ -191,7 +194,7 @@ record PullRequestDetails(RichText description, String headCommit, String target
    * @param own <code>true</code> if the user is the author.
    * @param draft <code>true</code> if the comment is not visible to others yet.
    */
-  record Comment(String id, CommentKind kind, String author, boolean own, boolean draft, Instant created, RichText text) {
+  record Comment(String id, CommentKind kind, User author, boolean own, boolean draft, Instant created, RichText text) {
     /**
      * GitHub doesn't delete submitted reviews.
      */
@@ -203,6 +206,6 @@ record PullRequestDetails(RichText description, String headCommit, String target
   /**
    * @param id Abbreviated ID.
    */
-  record Commit(String id, String message, String author, Instant created, String url) {
+  record Commit(String id, String message, User author, Instant created, String url) {
   }
 }

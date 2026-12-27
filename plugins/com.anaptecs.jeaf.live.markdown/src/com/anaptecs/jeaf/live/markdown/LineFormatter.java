@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
+import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyleRange;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.graphics.Color;
@@ -25,9 +26,12 @@ final class LineFormatter {
   }
 
   /**
+   * @param space Space above the line.
+   * @param codeIndent The background of the code starts here, 0 for the complete line.
    * @param width Available width, 0 if the line doesn't depend on it.
    */
-  private record Look( List<Run> runs, int indent, int wrapIndent, boolean code, int quoteDepth, int width ) {
+  private record Look( List<Run> runs, int space, int indent, int wrapIndent, boolean code, int codeIndent, int quoteDepth,
+      int width ) {
   }
 
   /**
@@ -44,7 +48,7 @@ final class LineFormatter {
     }
 
     private int attributesAt( int offset ) {
-      int attributes = markdown.attributesAt(offset) | (misspelled.get(offset) ? TextAttributes.MISSPELLED : 0);
+      int attributes = markdown.attributesAt(offset, mode) | (misspelled.get(offset) ? TextAttributes.MISSPELLED : 0);
       return mode == MarkdownMode.SOURCE ? attributes & ~TextAttributes.HEADING | TextAttributes.TABLE : attributes;
     }
   }
@@ -106,10 +110,12 @@ final class LineFormatter {
     List<StyleRange> allRanges = new ArrayList<>();
     int offset = 0;
     int viewOffset = 0;
+    int previousEnd = -1;
     for (int line = 0; line < looks.size(); line++) {
       offset = state.source.nextVisible(offset);
-      LineReader reader = new LineReader(state, theme, availableWidth, offset);
+      LineReader reader = new LineReader(state, theme, availableWidth, offset, previousEnd);
       offset = reader.end + 1;
+      previousEnd = reader.length > 0 ? reader.end : -1;
       Look look = reader.createLook();
       if (all || !look.equals(looks.get(line))) {
         looks.set(line, look);
@@ -147,6 +153,8 @@ final class LineFormatter {
 
     private final int first;
 
+    private final int previousEnd;
+
     private final List<Run> runs = new ArrayList<>();
 
     /**
@@ -161,11 +169,15 @@ final class LineFormatter {
      */
     private int prefix;
 
-    private LineReader( State state, MarkdownTheme theme, int availableWidth, int start ) {
+    /**
+     * @param previousEnd End of the line above, -1 if it is empty or doesn't exist.
+     */
+    private LineReader( State state, MarkdownTheme theme, int availableWidth, int start, int previousEnd ) {
       this.state = state;
       this.theme = theme;
       this.availableWidth = availableWidth;
       first = start;
+      this.previousEnd = previousEnd;
       read();
     }
 
@@ -205,15 +217,18 @@ final class LineFormatter {
 
     private Look createLook( ) {
       int line = state.markdown.lineAt(first);
-      boolean code = state.markdown.isCode(line);
+      boolean code = state.markdown.isCode(line, state.mode);
       if (state.mode == MarkdownMode.SOURCE) {
-        return new Look(runs, 0, 0, code, 0, 0);
+        return new Look(runs, 0, 0, 0, code, 0, 0, 0);
       }
-      int quoteDepth = state.markdown.quoteDepth(line);
+      int quoteDepth = state.markdown.quoteDepth(line, state.mode);
       int em = theme.getEm();
-      int content = margin * em + state.markdown.listDepth(line) * em * 3 / 2 + quoteDepth * em;
+      int content = margin * em + state.markdown.listDepth(line, state.mode) * em * 3 / 2 + quoteDepth * em;
       boolean wide = runs.stream().anyMatch(run -> run.drawing != null && run.drawing.isWide());
-      return new Look(runs, Math.max(0, content - prefix), content, code, quoteDepth,
+      int space = previousEnd < 0 || length == 0 ? 0
+          : (int) (state.markdown.spaceBetween(previousEnd, first, state.mode) * (theme.getAscent() + theme.getDescent()));
+      int codeIndent = state.markdown.isHtmlCode(line, state.mode) && content > margin * em ? content - em / 3 : 0;
+      return new Look(runs, space, Math.max(0, content - prefix), content, code, codeIndent, quoteDepth,
           wide ? Math.max(em, availableWidth - content - em / 2) : 0);
     }
   }
@@ -239,6 +254,9 @@ final class LineFormatter {
   }
 
   private void formatLine( Look look, MarkdownTheme theme, int line ) {
+    if (text.getLineVerticalIndent(line) != look.space) {
+      text.setLineVerticalIndent(line, look.space);
+    }
     if (text.getLineIndent(line) != look.indent) {
       text.setLineIndent(line, 1, look.indent);
     }
@@ -252,20 +270,38 @@ final class LineFormatter {
   }
 
   /**
-   * Draws the lines on the left side of quotes.
+   * Draws the lines on the left side of quotes and removes the background on the left side of indented code.
    */
-  void paintQuotes( GC gc, MarkdownTheme theme ) {
+  void paintLeftSide( GC gc, MarkdownTheme theme ) {
     int last = text.getLineIndex(text.getClientArea().height);
     for (int line = text.getLineIndex(0); line <= last && line < looks.size(); line++) {
       Look look = looks.get(line);
-      if (look != null && look.quoteDepth > 0) {
-        gc.setBackground(theme.getLineColor());
-        int top = text.getLinePixel(line);
-        int left = text.getLeftMargin() + margin * theme.getEm();
-        for (int i = 0; i < look.quoteDepth; i++) {
-          gc.fillRectangle(left + i * theme.getEm(), top, Math.max(1, theme.getEm() / 5), text.getLinePixel(line + 1) - top);
-        }
+      if (look == null) {
+        continue;
       }
+      int top = text.getLinePixel(line);
+      int bottom = text.getLinePixel(line + 1);
+      if (look.codeIndent > 0) {
+        gc.setBackground(theme.getBackground());
+        gc.fillRectangle(0, top + look.space, text.getLeftMargin() + look.codeIndent, bottom - top - look.space);
+        paintBullet(gc, theme, look, line, top + look.space);
+      }
+      gc.setBackground(theme.getLineColor());
+      int left = text.getLeftMargin() + margin * theme.getEm();
+      int outerDepth = line == 0 || looks.get(line - 1) == null ? 0 : looks.get(line - 1).quoteDepth;
+      for (int i = 0; i < look.quoteDepth; i++) {
+        // The space above the first line doesn't belong to the quote
+        int start = i < outerDepth ? top : top + look.space;
+        gc.fillRectangle(left + i * theme.getEm(), start, Math.max(1, theme.getEm() / 5), bottom - start);
+      }
+    }
+  }
+
+  private void paintBullet( GC gc, MarkdownTheme theme, Look look, int line, int top ) {
+    if (look.runs.get(0).drawing instanceof Bullet bullet) {
+      gc.setAntialias(SWT.ON);
+      bullet.draw(gc, theme, pictures, text.getLeftMargin() + look.indent, top + text.getBaseline(text.getOffsetAtLine(line)),
+          bullet.measure(theme, pictures, 0));
     }
   }
 }

@@ -59,10 +59,10 @@ class GitHubServerTest {
         "headRefOid": "abcdef", "baseRef": { "target": { "oid": "fedcba" } }, "headRepository": { "viewerPermission": "WRITE" },
         "mergeHeadline": "Merge pull request #7", "mergeBody": "Title", "squashHeadline": "Title (#7)", "squashBody": "",
         "mergeable": "MERGEABLE", "mergeStateStatus": "BLOCKED",
-        "reviewRequests": { "nodes": [ { "requestedReviewer": { "login": "anna" } }, { "requestedReviewer": {} } ] },
+        "reviewRequests": { "nodes": [ { "requestedReviewer": { "login": "anna", "avatarUrl": "https://avatars.example.org/anna" } }, { "requestedReviewer": {} } ] },
         "latestOpinionatedReviews": { "nodes": [
           { "state": "APPROVED", "author": { "login": "anna" } },
-          { "state": "CHANGES_REQUESTED", "author": { "login": "ben" } } ] },
+          { "state": "CHANGES_REQUESTED", "author": { "login": "ben", "avatarUrl": "https://avatars.example.org/ben" } } ] },
         "reviews": { "totalCount": 3, "nodes": [
           { "id": "R1", "state": "COMMENTED", "body": "", "bodyHTML": "", "createdAt": "2026-12-20T10:00:00Z", "author": { "login": "jane" } },
           { "id": "R2", "state": "COMMENTED", "body": "", "bodyHTML": "", "createdAt": "2026-12-20T10:00:00Z", "author": { "login": "ben" } },
@@ -76,13 +76,13 @@ class GitHubServerTest {
             "originalLine": 10, "originalStartLine": 10, "diffSide": "RIGHT", "startDiffSide": null,
             "comments": { "totalCount": 2, "nodes": [
               { "id": "C1", "state": "SUBMITTED", "body": "Why?", "bodyHTML": "<p>Why?</p>",
-                "createdAt": "2026-12-20T09:00:00Z", "viewerDidAuthor": true, "author": { "login": "ben" } },
+                "createdAt": "2026-12-20T09:00:00Z", "viewerDidAuthor": true, "author": { "login": "ben", "avatarUrl": "https://avatars.example.org/ben" } },
               { "id": "C2", "state": "SUBMITTED", "body": "Fixed", "bodyHTML": "<p>Fixed</p>",
                 "createdAt": "2026-12-20T10:00:00Z", "viewerDidAuthor": false, "author": { "login": "jane" } } ] } } ] },
         "pendingReviews": { "nodes": [] },
         "commits": { "totalCount": 120, "nodes": [
           { "commit": { "abbreviatedOid": "aaa", "messageHeadline": "First", "authoredDate": "2026-12-19T07:00:00Z",
-            "url": "https://github.com/anaptecs/a/commit/aaa", "author": { "name": "Jane Doe", "user": { "login": "jane" } },
+            "url": "https://github.com/anaptecs/a/commit/aaa", "author": { "name": "Jane Doe", "user": { "login": "jane", "avatarUrl": "https://avatars.example.org/jane" } },
             "status": { "contexts": [ { "context": "license", "state": "SUCCESS", "targetUrl": null, "createdAt": "2026-12-19T07:10:00Z" } ] },
             "checkSuites": { "nodes": [ { "status": "QUEUED", "conclusion": null, "app": { "slug": "dependabot" } },
               { "status": "COMPLETED", "conclusion": "FAILURE", "updatedAt": "2026-12-19T07:05:00Z",
@@ -265,8 +265,9 @@ class GitHubServerTest {
       assertTrue(server.requests.get(0).body().contains("\"owner\":\"anaptecs\",\"name\":\"a\",\"number\":7"));
       assertEquals(new RichText("**Important** change", "<p><b>Important</b> change</p>"), details.description());
       // Review of "anna" was requested again, replies of the author don't count
-      assertEquals(List.of(new Reviewer("anna", ReviewStatus.PENDING), new Reviewer("ben", ReviewStatus.CHANGES_REQUESTED),
-          new Reviewer("carl", ReviewStatus.COMMENTED), new Reviewer("Team", ReviewStatus.PENDING)), details.reviewers());
+      assertEquals(List.of(new Reviewer(new User("anna", "https://avatars.example.org/anna"), ReviewStatus.PENDING), new Reviewer(new User("ben", "https://avatars.example.org/ben"),
+          ReviewStatus.CHANGES_REQUESTED),
+          new Reviewer(new User("carl", ""), ReviewStatus.COMMENTED), new Reviewer(new User("Team", ""), ReviewStatus.PENDING)), details.reviewers());
       assertEquals(new Mergeability(MergeState.BLOCKED, List.of("Required reviews or checks are missing.")),
           details.mergeability());
       assertEquals(List.of(new Check("build", CheckState.FAILED, "https://ci.example.org/1", "build/Maven/push", Instant.parse("2026-12-20T08:00:00Z"), false),
@@ -277,22 +278,23 @@ class GitHubServerTest {
           details.checks());
       // Sorted by date
       assertEquals(List.of("1", "2:resolved", "1"), details.threads().stream().map(thread -> thread.comments().size() + (thread.resolved() ? ":resolved" : "")).toList());
-      assertEquals(new Comment("I1", CommentKind.GENERAL, "ghost", false, false, Instant.parse("2026-12-19T09:00:00Z"),
+      assertEquals(new Comment("I1", CommentKind.GENERAL, new User("ghost", ""), false, false, Instant.parse("2026-12-19T09:00:00Z"),
           new RichText("First", "<p>First</p>")),
           details.threads().get(0).comments().get(0));
       assertEquals(new CommentThread("T1", new Anchor("src/A.java", Side.NEW, 12, Side.NEW, 12, false), true,
-          List.of(new Comment("C1", CommentKind.LINE, "ben", true, false, Instant.parse("2026-12-20T09:00:00Z"),
+          List.of(new Comment("C1", CommentKind.LINE, new User("ben", "https://avatars.example.org/ben"), true, false, Instant.parse("2026-12-20T09:00:00Z"),
               new RichText("Why?", "<p>Why?</p>")),
-              new Comment("C2", CommentKind.LINE, "jane", false, false, Instant.parse("2026-12-20T10:00:00Z"),
+              new Comment("C2", CommentKind.LINE, new User("jane", ""), false, false, Instant.parse("2026-12-20T10:00:00Z"),
                   new RichText("Fixed", "<p>Fixed</p>")))),
           details.threads().get(1));
       assertEquals(CommentKind.REVIEW, details.threads().get(2).comments().get(0).kind());
       // Neither the team nor the deleted account
       assertEquals(List.of("jane", "anna", "ben", "carl"), details.people().stream().map(Person::login).toList());
+      assertEquals("https://avatars.example.org/anna", details.people().get(1).picture());
       assertFalse(details.reviewStarted());
       // Newest first
       assertEquals(List.of("bbb", "aaa"), details.commits().stream().map(Commit::id).toList());
-      assertEquals(List.of("Jane Doe", "jane"), details.commits().stream().map(Commit::author).toList());
+      assertEquals(List.of(new User("Jane Doe", ""), new User("jane", "https://avatars.example.org/jane")), details.commits().stream().map(Commit::author).toList());
       assertEquals(List.of("Only 2 of 120 entries are shown (commits)."), details.problems());
       assertEquals("abcdef", details.headCommit());
       assertEquals("fedcba", details.targetCommit());
@@ -457,9 +459,9 @@ class GitHubServerTest {
   void people( ) throws Exception {
     try (FakeServer server = new FakeServer(request -> Response.ok("""
         { "data": { "repository": { "mentionableUsers": { "nodes": [
-          { "login": "jane", "name": "Jane Doe" }, { "login": "janet", "name": null } ] } } } }
+          { "login": "jane", "name": "Jane Doe", "avatarUrl": "https://avatars.example.org/jane" }, { "login": "janet", "name": null } ] } } } }
         """))) {
-      assertEquals(List.of(new Person("jane", "Jane Doe"), new Person("janet", "")),
+      assertEquals(List.of(new Person("jane", "Jane Doe", "https://avatars.example.org/jane"), new Person("janet", "", "")),
           new GitHubServer(new JsonClient(), server.uri()).findPeople(PULL_REQUEST, "jan", LOGIN));
       assertTrue(server.requests.get(0).body()
           .contains("\"variables\":{\"owner\":\"anaptecs\",\"name\":\"a\",\"query\":\"jan\"}"));

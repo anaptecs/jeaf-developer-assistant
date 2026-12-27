@@ -17,7 +17,6 @@ import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.Font;
 import org.eclipse.swt.graphics.FontData;
 import org.eclipse.swt.graphics.GC;
-import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.graphics.RGB;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Event;
@@ -40,6 +39,8 @@ final class PullRequestLabelProvider extends OwnerDrawLabelProvider {
 
   private static final int LABEL_PADDING = 6;
 
+  private static final int PICTURE_SIZE = 28;
+
   private static final int MIN_TITLE_CHARACTERS = 28;
 
   private static final RGB GOOD = new RGB(0x2d, 0xa4, 0x4e);
@@ -47,8 +48,6 @@ final class PullRequestLabelProvider extends OwnerDrawLabelProvider {
   private static final RGB BAD = new RGB(0xe5, 0x53, 0x4b);
 
   private static final RGB OPEN = new RGB(0xbf, 0x87, 0x00);
-
-  private static final RGB PLACEHOLDER = new RGB(0x8c, 0x95, 0x9f);
 
   record Status(String text, RGB color) {
   }
@@ -60,8 +59,6 @@ final class PullRequestLabelProvider extends OwnerDrawLabelProvider {
       PullRequestLabelProvider::comments, PullRequestLabelProvider::builds);
 
   private final Table table;
-
-  private final AuthorPictures pictures;
 
   private final LocalResourceManager resources;
 
@@ -78,9 +75,9 @@ final class PullRequestLabelProvider extends OwnerDrawLabelProvider {
    */
   private List<Integer> statusWidths;
 
-  PullRequestLabelProvider( Table table, AuthorPictures pictures ) {
+  PullRequestLabelProvider( Table table ) {
     this.table = table;
-    this.pictures = pictures;
+    UserPictures.get().followAll(table);
     resources = new LocalResourceManager(JFaceResources.getResources(), table);
   }
 
@@ -122,7 +119,7 @@ final class PullRequestLabelProvider extends OwnerDrawLabelProvider {
     int height = event.gc.getFontMetrics().getHeight();
     event.gc.setFont(smallFont);
     height += event.gc.getFontMetrics().getHeight() + LINE_GAP;
-    event.height = Math.max(height, AuthorPictures.SIZE) + 2 * MARGIN;
+    event.height = Math.max(height, PICTURE_SIZE) + 2 * MARGIN;
     event.width = table.getClientArea().width;
   }
 
@@ -156,9 +153,10 @@ final class PullRequestLabelProvider extends OwnerDrawLabelProvider {
 
     gc.setForeground(mix(foreground, background, 0.15));
     gc.drawLine(MARGIN, bounds.y + bounds.height - 1, right, bounds.y + bounds.height - 1);
-    paintPicture(gc, pullRequest, MARGIN, bounds.y + (bounds.height - AuthorPictures.SIZE) / 2);
+    UserPictures.get().paint(gc, new User(pullRequest.author(), pullRequest.authorPicture()), MARGIN,
+        bounds.y + (bounds.height - PICTURE_SIZE) / 2, PICTURE_SIZE);
 
-    int left = MARGIN + AuthorPictures.SIZE + GAP;
+    int left = MARGIN + PICTURE_SIZE + GAP;
     gc.setFont(table.getFont());
     int titleEnd = paintStatus(gc, pullRequest, left, right, bounds, selected ? foreground : null, muted);
 
@@ -175,22 +173,6 @@ final class PullRequestLabelProvider extends OwnerDrawLabelProvider {
     gc.setForeground(muted);
     gc.drawText(shorten(gc, description(pullRequest), titleEnd - left), left, titleY + titleHeight + LINE_GAP,
         SWT.DRAW_TRANSPARENT);
-  }
-
-  private void paintPicture( GC gc, PullRequest pullRequest, int x, int y ) {
-    Image picture = pictures.get(pullRequest);
-    if (picture != null) {
-      gc.drawImage(picture, x, y);
-      return;
-    }
-    gc.setBackground(new Color(PLACEHOLDER));
-    gc.fillOval(x, y, AuthorPictures.SIZE, AuthorPictures.SIZE);
-    if (!pullRequest.author().isEmpty()) {
-      gc.setFont(titleFont);
-      gc.setForeground(new Color(255, 255, 255));
-      paintCentered(gc, pullRequest.author().substring(0, 1).toUpperCase(), x + AuthorPictures.SIZE / 2,
-          y + AuthorPictures.SIZE / 2);
-    }
   }
 
   private static void paintCentered( GC gc, String text, int centerX, int centerY ) {

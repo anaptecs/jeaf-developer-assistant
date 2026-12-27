@@ -42,8 +42,7 @@ final class PullRequestList {
    * @param filter Pull requests that belong to the list.
    * @param emptyMessage Shown if there are no pull requests.
    */
-  PullRequestList( CTabFolder tabs, String title, Predicate<PullRequest> filter, String emptyMessage,
-      AuthorPictures pictures ) {
+  PullRequestList( CTabFolder tabs, String title, Predicate<PullRequest> filter, String emptyMessage ) {
     this.title = title;
     this.filter = filter;
     Composite parent = new Composite(tabs, SWT.NONE);
@@ -52,7 +51,7 @@ final class PullRequestList {
     viewer = new TableViewer(parent, SWT.FULL_SELECTION | SWT.V_SCROLL);
     viewer.setContentProvider(ArrayContentProvider.getInstance());
     Table table = viewer.getTable();
-    labelProvider = new PullRequestLabelProvider(table, pictures);
+    labelProvider = new PullRequestLabelProvider(table);
     TableViewerColumn column = new TableViewerColumn(viewer, SWT.NONE);
     column.setLabelProvider(labelProvider);
     layout.setColumnData(column.getColumn(), new ColumnWeightData(1));
@@ -92,10 +91,6 @@ final class PullRequestList {
     viewer.setInput(pullRequests);
     viewer.getTable().redraw();
     tab.setText(title + " (" + pullRequests.size() + ")");
-  }
-
-  void redraw( ) {
-    viewer.getTable().redraw();
   }
 
   void setFocus( ) {

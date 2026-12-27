@@ -61,10 +61,11 @@ final class CommentView extends Composite {
 
   private void createHeader( ) {
     Composite header = Controls.composite(this, null);
-    Controls.bold(header, comment.author());
+    Controls.picture(header, comment.author());
+    Controls.bold(header, comment.author().name());
     Controls.muted(header, Controls.DATE.format(comment.created()), SWT.NONE);
     int space = (int) (0.6 * EclipseFonts.getSize());
-    GridLayoutFactory.fillDefaults().numColumns(4).spacing(space, 0).applyTo(header);
+    GridLayoutFactory.fillDefaults().numColumns(5).spacing(space, 0).applyTo(header);
     if (comment.draft() && thread.marksDrafts()) {
       draft = new Badge(header, "Not sent yet", true);
       draft.setToolTipText("Not visible to others until you finish your review");

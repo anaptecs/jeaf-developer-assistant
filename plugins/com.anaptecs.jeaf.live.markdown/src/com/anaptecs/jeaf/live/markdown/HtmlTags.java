@@ -16,7 +16,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -29,6 +31,21 @@ final class HtmlTags {
       Pattern.compile("<!--.*?(?:-->|\\z)|<(/?)([A-Za-z][A-Za-z0-9-]*)((?:[^>\"']|\"[^\"]*\"|'[^']*')*)>", Pattern.DOTALL);
 
   private static final Set<String> LISTS = Set.of("ul", "ol");
+
+  /**
+   * Elements with space above and below them, like paragraphs in Markdown.
+   */
+  private static final Set<String> BLOCKS =
+      Set.of("p", "pre", "ul", "ol", "dl", "blockquote", "table", "details", "h1", "h2", "h3", "h4", "h5", "h6");
+
+  /**
+   * Their content starts next to the bullet.
+   */
+  private static final Set<String> FIRST_IN_ENTRY = Set.of("p", "div", "pre");
+
+  private static final double ENTRY_SPACE = 0.2;
+
+  private static final double CODE_SPACE_IN_LIST = 0.4;
 
   /**
    * Part that can be collapsed.
@@ -59,14 +76,37 @@ final class HtmlTags {
 
   private final BitSet hidden = new BitSet();
 
+  /**
+   * Start and end of names like &amp;quot; between the tags.
+   */
+  private final Map<Integer, Integer> symbols = new HashMap<>();
+
   private final Map<Integer, Drawing> drawings = new HashMap<>();
 
   private final Map<Integer, Section> sections = new HashMap<>();
 
   private final Set<Integer> initiallyOpen = new HashSet<>();
 
+  private final int[] quoteDepth;
+
+  private final int[] listDepth;
+
+  private final BitSet codeLines = new BitSet();
+
+  /**
+   * Characters in code blocks.
+   */
+  private final BitSet code = new BitSet();
+
+  /**
+   * Space between the texts before and after an offset, in lines.
+   */
+  private final NavigableMap<Integer, Double> spaces = new TreeMap<>();
+
   HtmlTags( ParsedMarkdown markdown ) {
     this.markdown = markdown;
+    quoteDepth = new int[markdown.lineCount()];
+    listDepth = new int[markdown.lineCount()];
   }
 
   /**
@@ -96,13 +136,32 @@ final class HtmlTags {
 
   void add( int start, int end ) {
     Matcher matcher = TAG.matcher(markdown.getSource()).region(start, end);
+    int text = start;
     while (matcher.find()) {
+      addSymbols(text, matcher.start());
+      text = matcher.end();
       hidden.set(matcher.start(), matcher.end());
       markdown.mark(matcher.start(), matcher.end(), MARKER);
       if (matcher.group(2) != null) {
         tags.add(new Tag(matcher.group(2).toLowerCase(Locale.ROOT), !matcher.group(1).isEmpty(), matcher.group(3),
             matcher.start(), matcher.end()));
       }
+    }
+    addSymbols(text, end);
+  }
+
+  private void addSymbols( int start, int end ) {
+    Matcher matcher = Symbol.ENTITY.matcher(markdown.getSource()).region(start, end);
+    while (matcher.find()) {
+      symbols.put(matcher.start(), matcher.end());
+    }
+  }
+
+  private void drawSymbol( int start, int end ) {
+    String symbol = Symbol.decode(markdown.getSource().substring(start, end));
+    if (symbol != null) {
+      drawings.put(start, new Symbol(symbol, markdown.attributesAt(start, MarkdownMode.DISPLAY)));
+      hidden.set(start + 1, end);
     }
   }
 
@@ -115,6 +174,7 @@ final class HtmlTags {
     for (Tag tag : tags) {
       if (!tag.closing) {
         start(tag, open);
+        addSpace(tag.name, open, tag.start);
         if (!Set.of("img", "br", "hr", "input").contains(tag.name)) {
           open.push(tag);
         }
@@ -128,6 +188,8 @@ final class HtmlTags {
         open.pop();
       }
       Tag startTag = open.pop();
+      addSpace(tag.name, open, tag.end);
+      block(startTag, tag, open);
       if (tag.name.equals("summary") && !open.isEmpty() && open.peek().name.equals("details")) {
         markdown.mark(startTag.end, tag.start, BOLD);
         summaries.put(open.peek(), tag);
@@ -151,6 +213,119 @@ final class HtmlTags {
     // The start of a section without an end or a title is hidden like all other tags
     tags.stream().filter(tag -> tag.name.equals("details") && !tag.closing && !sections.containsKey(tag.start))
         .forEach(tag -> hidden.set(tag.start));
+    for (int i = 0; i < tags.size(); i++) {
+      if (tags.get(i).name.equals("li") && !tags.get(i).closing) {
+        joinWithBullet(i);
+      }
+    }
+    // Symbols look like the text around them, so that all formats have to be known
+    symbols.forEach(this::drawSymbol);
+  }
+
+  private void addSpace( String name, Deque<Tag> open, int offset ) {
+    boolean inList = open.stream().anyMatch(other -> LISTS.contains(other.name));
+    double space = name.equals("li") ? ENTRY_SPACE : !BLOCKS.contains(name) || inList && LISTS.contains(name) ? 0
+        : inList && name.equals("pre") ? CODE_SPACE_IN_LIST : 1;
+    spaces.merge(offset, space, Math::max);
+  }
+
+  /**
+   * @param open Elements around this one.
+   */
+  private void block( Tag start, Tag end, Deque<Tag> open ) {
+    int firstLine = markdown.lineAt(start.start);
+    int lastLine = markdown.lineAt(end.start);
+    if (start.name.equals("blockquote")) {
+      for (int line = firstLine; line <= lastLine; line++) {
+        quoteDepth[line]++;
+      }
+    }
+    else if (start.name.equals("li")) {
+      int depth = listDepth(open);
+      for (int line = firstLine; line <= lastLine; line++) {
+        listDepth[line] = Math.max(listDepth[line], depth);
+      }
+    }
+    else if (start.name.equals("pre")) {
+      codeBlock(start.end, end.start);
+    }
+  }
+
+  private static int listDepth( Deque<Tag> open ) {
+    return Math.max(1, (int) open.stream().filter(other -> LISTS.contains(other.name)).count());
+  }
+
+  private void codeBlock( int start, int end ) {
+    String source = markdown.getSource();
+    int first = start;
+    if (first < end && source.charAt(first) == '\n') {
+      hidden.set(first++);
+    }
+    int last = end;
+    while (last > first && (hidden.get(last - 1) || Character.isWhitespace(source.charAt(last - 1)))) {
+      last--;
+    }
+    if (last > first) {
+      code.set(first, last);
+      codeLines.set(markdown.lineAt(first), markdown.lineAt(last - 1) + 1);
+    }
+  }
+
+  /**
+   * The content of an entry may start in one of the following lines.
+   */
+  private void joinWithBullet( int index ) {
+    String source = markdown.getSource();
+    BitSet blanks = new BitSet();
+    int offset = tags.get(index).end;
+    for (int next = index + 1;; next++) {
+      int text = offset;
+      while (text < source.length() && Character.isWhitespace(source.charAt(text))) {
+        text++;
+      }
+      // Markdown starts behind an empty line
+      if (text == source.length() || markdown.lineAt(text) > markdown.lineAt(offset) + 1) {
+        return;
+      }
+      blanks.set(offset, text);
+      Tag tag = next < tags.size() && tags.get(next).start == text ? tags.get(next) : null;
+      if (tag != null && (tag.closing || tag.name.equals("li") || BLOCKS.contains(tag.name) && !FIRST_IN_ENTRY.contains(tag.name))) {
+        return;
+      }
+      if (tag == null || !FIRST_IN_ENTRY.contains(tag.name)) {
+        break;
+      }
+      if (tag.name.equals("pre")) {
+        codeLines.set(markdown.lineAt(tags.get(index).start));
+        spaces.merge(tags.get(index).start, CODE_SPACE_IN_LIST, Math::max);
+        break;
+      }
+      offset = tag.end;
+    }
+    hidden.or(blanks);
+  }
+
+  int quoteDepth( int line ) {
+    return quoteDepth[line];
+  }
+
+  int listDepth( int line ) {
+    return listDepth[line];
+  }
+
+  boolean isCodeLine( int line ) {
+    return codeLines.get(line);
+  }
+
+  boolean isCode( int offset ) {
+    return code.get(offset);
+  }
+
+  /**
+   * @return Space between two texts, in lines.
+   */
+  double spaceBetween( int end, int start ) {
+    return spaces.subMap(end, true, start, true).values().stream().mapToDouble(Double::doubleValue).max().orElse(0);
   }
 
   private void start( Tag tag, Deque<Tag> open ) {
@@ -162,9 +337,9 @@ final class HtmlTags {
       draw(tag, new Rule());
     }
     else if (tag.name.equals("li")) {
-      int depth = (int) open.stream().filter(other -> LISTS.contains(other.name)).count();
-      markdown.addListLine(markdown.lineAt(tag.start), Math.max(1, depth), tag.end);
-      draw(tag, new Bullet(Math.max(1, depth)));
+      int depth = listDepth(open);
+      markdown.addListLine(markdown.lineAt(tag.start), depth, tag.end);
+      draw(tag, new Bullet(depth));
     }
   }
 

@@ -1,7 +1,9 @@
 package com.anaptecs.jeaf.live.markdown;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Map;
 import java.util.Set;
@@ -30,7 +32,7 @@ class ParsedMarkdownTest {
   }
 
   private static int attributes( String text, String part ) {
-    return new ParsedMarkdown(text, true, null, TextLinks.NONE).attributesAt(text.indexOf(part));
+    return new ParsedMarkdown(text, true, null, TextLinks.NONE).attributesAt(text.indexOf(part), MarkdownMode.DISPLAY);
   }
 
   @Test
@@ -123,6 +125,33 @@ class ParsedMarkdownTest {
     assertEquals("https://example.com/?a=1&b=2", new ParsedMarkdown(link, true, null, TextLinks.NONE).linkAt(link.indexOf("x</")));
   }
 
+  /**
+   * As written by bots.
+   */
+  @Test
+  void supportsBlocksOfTags( ) {
+    String text = "<blockquote>\n<h2>Title</h2>\n<ul>\n<li>\n<pre><code>  a [b](c)\n\n  d\n</code></pre>\n</li>\n<li>\n<p>e</p>\n<p>f</p>\n</li>\n"
+        + "<li>\n<ul>\n<li>g</li>\n</ul>\n</li>\n</ul>\n</blockquote>\n<p>h</p>\n<pre>\ni\n</pre>\n<p>j</p>";
+    // Content of an entry starts next to its bullet
+    assertEquals("Title|{•}  a [b](c)||  d|{•}e|f|{•}|{•}g|h|i|j", display(text));
+    assertEquals(TextAttributes.CODE_BLOCK, attributes(text, "a [b]"));
+    ParsedMarkdown markdown = new ParsedMarkdown(text, true, null, TextLinks.NONE);
+    int code = markdown.lineAt(text.indexOf("  d"));
+    assertTrue(markdown.isCode(code, MarkdownMode.DISPLAY));
+    assertTrue(markdown.isCode(markdown.lineAt(text.indexOf("<li>")), MarkdownMode.DISPLAY));
+    assertEquals(1, markdown.listDepth(code, MarkdownMode.DISPLAY));
+    assertEquals(2, markdown.listDepth(markdown.lineAt(text.indexOf("g<")), MarkdownMode.DISPLAY));
+    assertEquals(1, markdown.quoteDepth(code, MarkdownMode.DISPLAY));
+    int last = markdown.lineAt(text.indexOf("j<"));
+    assertFalse(markdown.isCode(last, MarkdownMode.DISPLAY));
+    assertEquals(0, markdown.quoteDepth(last, MarkdownMode.DISPLAY));
+    // The source is formatted as before
+    assertFalse(markdown.isCode(code, MarkdownMode.LIVE));
+    assertEquals(0, markdown.quoteDepth(code, MarkdownMode.LIVE));
+
+    assertEquals("{•}|a", display("<ul>\n<li>\n\na\n\n</li>\n</ul>").replace("||", "|"));
+  }
+
   @Test
   void keepsTagsInTheEditorAndIfNotSupported( ) {
     assertEquals("<b>bold</b> <!-- c -->", show("<b>bold</b> <!-- c -->", MarkdownMode.LIVE, true, Set.of(), 0));
@@ -143,6 +172,20 @@ class ParsedMarkdownTest {
   void decodesSymbols( ) {
     assertEquals("a {&} b {©} &unknown; &amp;", display("a &amp; b &copy; &unknown; \\&amp;"));
     assertEquals("&amp;", display("`&amp;`"));
+  }
+
+  @Test
+  void decodesSymbolsBetweenTags( ) {
+    String text = "<p title=\"&amp;\">a &quot;b&quot; &unknown;</p>\n<pre><code>&lt;c&gt;\n</code></pre>";
+    assertEquals("a {\"}b{\"} &unknown;|{<}c{>}", display(text));
+    assertEquals(text.replace('\n', '|'), show(text, MarkdownMode.LIVE, true, Set.of(), 0));
+    assertEquals(TextAttributes.CODE_BLOCK, symbolAttributes(text, "&lt;"));
+    assertEquals(TextAttributes.BOLD, symbolAttributes("a <b>&lt;</b>", "&lt;"));
+  }
+
+  private static int symbolAttributes( String text, String symbol ) {
+    ParsedMarkdown markdown = new ParsedMarkdown(text, true, null, TextLinks.NONE);
+    return ((Symbol) markdown.drawingAt(text.indexOf(symbol), MarkdownMode.DISPLAY, Set.of())).attributes();
   }
 
   @Test

@@ -104,18 +104,18 @@ final class GitHubServer implements PullRequestServer {
             mergeHeadline: viewerMergeHeadlineText(mergeType: MERGE) mergeBody: viewerMergeBodyText(mergeType: MERGE)
             squashHeadline: viewerMergeHeadlineText(mergeType: SQUASH) squashBody: viewerMergeBodyText(mergeType: SQUASH)
             reviewRequests(first: 100) { nodes { requestedReviewer {
-              ... on User { login } ... on Bot { login } ... on Mannequin { login } } } }
-            latestOpinionatedReviews(first: 100) { nodes { state author { login } } }
+              ... on User { login avatarUrl(size: 64) } ... on Bot { login avatarUrl(size: 64) } ... on Mannequin { login avatarUrl(size: 64) } } } }
+            latestOpinionatedReviews(first: 100) { nodes { state author { login avatarUrl(size: 64) } } }
             reviews(last: 100) { totalCount nodes { id state body bodyHTML createdAt viewerDidAuthor
-              author { login } } }
-            comments(last: 100) { totalCount nodes { id body bodyHTML createdAt viewerDidAuthor author { login } } }
+              author { login avatarUrl(size: 64) } } }
+            comments(last: 100) { totalCount nodes { id body bodyHTML createdAt viewerDidAuthor author { login avatarUrl(size: 64) } } }
             pendingReviews: reviews(states: PENDING, first: 1) { nodes { id } }
             reviewThreads(last: 100) { totalCount nodes { id isResolved isOutdated path line startLine originalLine
               originalStartLine diffSide startDiffSide
               comments(first: 100) { totalCount nodes { id state body bodyHTML createdAt viewerDidAuthor
-                author { login } } } } }
+                author { login avatarUrl(size: 64) } } } } }
             commits(last: 100) { totalCount nodes { commit {
-              abbreviatedOid messageHeadline authoredDate url author { name user { login } }
+              abbreviatedOid messageHeadline authoredDate url author { name user { login avatarUrl(size: 64) } }
               status { contexts { context state targetUrl createdAt } }
               checkSuites(first: 20) { nodes { status conclusion updatedAt app { slug name }
                 workflowRun { runNumber url workflow { name } } } } } } }
@@ -146,7 +146,7 @@ final class GitHubServer implements PullRequestServer {
   private static final String PEOPLE = """
       query($owner: String!, $name: String!, $query: String!) {
         repository(owner: $owner, name: $name) {
-          mentionableUsers(query: $query, first: 10) { nodes { login name } }
+          mentionableUsers(query: $query, first: 10) { nodes { login name avatarUrl(size: 64) } }
         }
       }
       """;
@@ -366,7 +366,7 @@ final class GitHubServer implements PullRequestServer {
         toMyReview(response),
         isStateUnknown(details) ? new Mergeability(MergeState.CHECKING, List.of()) : toMergeability(details),
         toMergeOptions(repository, details, pullRequest.fromFork()), checks, Map.of(),
-        threads, commits, toPeople(pullRequest.author(), reviewers, threads), pendingReview(details) != null,
+        threads, commits, toPeople(pullRequest, reviewers, threads), pendingReview(details) != null,
         List.copyOf(problems));
   }
 
@@ -376,11 +376,14 @@ final class GitHubServer implements PullRequestServer {
     return toMergeability(pullRequest(loadState(pullRequest, login)));
   }
 
-  private static List<Person> toPeople( String author, List<Reviewer> reviewers, List<CommentThread> threads ) {
-    return Stream.of(Stream.of(author), reviewers.stream().map(Reviewer::name),
-        threads.stream().flatMap(thread -> thread.comments().stream()).map(Comment::author)).flatMap(logins -> logins)
-        .filter(login -> !login.isEmpty() && !login.equals(DELETED_ACCOUNT) && !login.equals(TEAM)).distinct()
-        .map(login -> new Person(login, "")).toList();
+  private static List<Person> toPeople( PullRequest pullRequest, List<Reviewer> reviewers, List<CommentThread> threads ) {
+    return Stream.of(Stream.of(new User(pullRequest.author(), pullRequest.authorPicture())),
+        reviewers.stream().map(Reviewer::user),
+        threads.stream().flatMap(thread -> thread.comments().stream()).map(Comment::author)).flatMap(users -> users)
+        .filter(user -> !Set.of("", DELETED_ACCOUNT, TEAM).contains(user.name()))
+        .collect(Collectors.toMap(User::name, user -> new Person(user.name(), "", user.picture()), ( first, second ) -> first,
+            LinkedHashMap::new))
+        .values().stream().toList();
   }
 
   @Override
@@ -395,7 +398,8 @@ final class GitHubServer implements PullRequestServer {
       throw new IOException(errorMessage(response, "repository"));
     }
     return nodes(repository, "mentionableUsers", new HashSet<>()).stream()
-        .map(user -> new Person(JsonClient.text(user, "login"), JsonClient.text(user, "name"))).toList();
+        .map(user -> new Person(JsonClient.text(user, "login"), JsonClient.text(user, "name"), JsonClient.text(user, "avatarUrl")))
+        .toList();
   }
 
   /**
@@ -752,23 +756,24 @@ final class GitHubServer implements PullRequestServer {
   }
 
   private static List<Reviewer> toReviewers( JsonObject details, String author, Set<String> problems ) {
-    Map<String, ReviewStatus> reviewers = new LinkedHashMap<>();
+    Map<String, Reviewer> reviewers = new LinkedHashMap<>();
     for (JsonObject review : nodes(details, "latestOpinionatedReviews", problems)) {
-      reviewers.put(login(review), toReviewStatus(review));
+      reviewers.put(login(review), new Reviewer(author(review), toReviewStatus(review)));
     }
     for (JsonObject review : nodes(details, "reviews", problems)) {
       // Replies of the author are reviews as well
       if ("COMMENTED".equals(JsonClient.text(review, "state")) && !login(review).equals(author)) {
-        reviewers.putIfAbsent(login(review), ReviewStatus.COMMENTED);
+        reviewers.putIfAbsent(login(review), new Reviewer(author(review), ReviewStatus.COMMENTED));
       }
     }
     // Reviews may be requested again
     for (JsonObject request : nodes(details, "reviewRequests", problems)) {
       // Names of teams need additional permissions
-      String login = request.get("requestedReviewer") instanceof JsonObject user ? JsonClient.text(user, "login") : "";
-      reviewers.put(login.isEmpty() ? TEAM : login, ReviewStatus.PENDING);
+      User reviewer = request.get("requestedReviewer") instanceof JsonObject user && user.has("login") ? toUser(user)
+          : new User(TEAM, "");
+      reviewers.put(reviewer.name(), new Reviewer(reviewer, ReviewStatus.PENDING));
     }
-    return reviewers.entrySet().stream().map(entry -> new Reviewer(entry.getKey(), entry.getValue())).toList();
+    return List.copyOf(reviewers.values());
   }
 
   private static Mergeability toMergeability( JsonObject details ) {
@@ -901,7 +906,7 @@ final class GitHubServer implements PullRequestServer {
   }
 
   private static Comment toComment( JsonObject comment, CommentKind kind ) {
-    return new Comment(JsonClient.text(comment, "id"), kind, login(comment), isTrue(comment, "viewerDidAuthor"),
+    return new Comment(JsonClient.text(comment, "id"), kind, author(comment), isTrue(comment, "viewerDidAuthor"),
         "PENDING".equals(JsonClient.text(comment, "state")), Instant.parse(comment.get("createdAt").getAsString()),
         toText(comment));
   }
@@ -932,11 +937,11 @@ final class GitHubServer implements PullRequestServer {
   }
 
   private static Commit toCommit( JsonObject commit ) {
-    String author = "";
+    User author = new User("", "");
     if (commit.get("author") instanceof JsonObject gitAuthor) {
       // Only known if the mail address belongs to an account
-      author = gitAuthor.get("user") instanceof JsonObject user ? JsonClient.text(user, "login")
-          : JsonClient.text(gitAuthor, "name");
+      author = gitAuthor.get("user") instanceof JsonObject user ? toUser(user)
+          : new User(JsonClient.text(gitAuthor, "name"), "");
     }
     return new Commit(JsonClient.text(commit, "abbreviatedOid"), JsonClient.text(commit, "messageHeadline"), author,
         Instant.parse(commit.get("authoredDate").getAsString()), JsonClient.text(commit, "url"));
@@ -945,8 +950,16 @@ final class GitHubServer implements PullRequestServer {
   /**
    * @return Author or the name for deleted accounts.
    */
+  private static User author( JsonObject object ) {
+    return object.get("author") instanceof JsonObject user ? toUser(user) : new User(DELETED_ACCOUNT, "");
+  }
+
   private static String login( JsonObject object ) {
-    return object.get("author") instanceof JsonObject user ? JsonClient.text(user, "login") : DELETED_ACCOUNT;
+    return author(object).name();
+  }
+
+  private static User toUser( JsonObject user ) {
+    return new User(JsonClient.text(user, "login"), JsonClient.text(user, "avatarUrl"));
   }
 
   private Set<String> loadReviewRequests( ServerLogin login ) throws IOException, InterruptedException {

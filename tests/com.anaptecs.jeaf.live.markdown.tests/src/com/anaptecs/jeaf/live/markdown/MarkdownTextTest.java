@@ -4,11 +4,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.IntStream;
 import java.util.Random;
 
 import org.eclipse.e4.ui.css.swt.theme.ITheme;
@@ -328,6 +330,30 @@ class MarkdownTextTest {
       assertTrue(text.computeSize(500, SWT.DEFAULT).y > height);
       assertTrue(text.click(title.x, title.y + 5, 0));
       assertEquals("Text||collapsedTitle", describe(text));
+    });
+  }
+
+  @Test
+  void separatesBlocksOfTags( ) {
+    UI.run(MarkdownMode.DISPLAY, SWT.NONE, text -> {
+      text.setMarkdown("<p>a</p>\n<blockquote>\n<p>b</p>\n<ul>\n<li>\n<pre><code>c\n</code></pre>\n</li>\n<li>d</li>\n</ul>\n</blockquote>\n\ne");
+      assertEquals("a|b|•c|•d||e", describe(text));
+      int[] spaces = IntStream.range(0, text.getLineCount()).map(text::getLineVerticalIndent).toArray();
+      assertEquals(0, spaces[0]);
+      assertTrue(spaces[1] > 0);
+      assertEquals(spaces[1], spaces[2]);
+      // Entries of a list belong together
+      assertTrue(spaces[3] > 0 && spaces[3] < spaces[1]);
+      // The empty line is enough
+      assertEquals(0, spaces[4]);
+      assertEquals(0, spaces[5]);
+      assertTrue(text.getLocationAtOffset(2).x > text.getLocationAtOffset(0).x);
+      assertEquals(text.getLineBackground(0), text.getLineBackground(1));
+      assertNotNull(text.getLineBackground(2));
+      assertNull(text.getLineBackground(3));
+
+      text.setMode(MarkdownMode.LIVE);
+      assertTrue(IntStream.range(0, text.getLineCount()).allMatch(line -> text.getLineVerticalIndent(line) == 0));
     });
   }
 

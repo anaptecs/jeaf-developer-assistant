@@ -144,8 +144,9 @@ class BitbucketServerTest {
     try (FakeServer server = new FakeServer(BitbucketServerTest::answerDetails)) {
       PullRequestDetails details = loadDetails(server);
 
-      assertEquals(List.of(new Reviewer("Anna", ReviewStatus.APPROVED), new Reviewer("Ben", ReviewStatus.CHANGES_REQUESTED),
-          new Reviewer("Carl", ReviewStatus.PENDING)), details.reviewers());
+      String picture = server.uri() + "/users/anna/avatar.png?s=64";
+      assertEquals(List.of(new Reviewer(new User("Anna", picture), ReviewStatus.APPROVED), new Reviewer(new User("Ben", ""), ReviewStatus.CHANGES_REQUESTED),
+          new Reviewer(new User("Carl", ""), ReviewStatus.PENDING)), details.reviewers());
       assertEquals(MergeState.CHECKING, details.mergeability().state());
       assertTrue(server.requests.stream().noneMatch(request -> request.resource().endsWith("/merge")));
       assertEquals(new Mergeability(MergeState.BLOCKED, List.of("You need 2 approvals.")),
@@ -163,10 +164,15 @@ class BitbucketServerTest {
           new CommentThread("2", new Anchor("src/A.java", Side.NEW, 12, Side.NEW, 12, false), true,
               List.of(comment(2, "Anna", "Why?"), comment(3, "Jane", "Because"), comment(4, "Anna", "OK")))),
           details.threads());
-      assertEquals(List.of(new Person("jane", "Jane Doe"), new Person("anna", "Anna"), new Person("User", "Ben"),
-          new Person("carl", "Carl"), new Person("dora", "Dora")), details.people());
+      assertEquals(List.of(new Person("jane", "Jane Doe", ""), new Person("anna", "Anna", picture), new Person("User", "Ben", ""),
+          new Person("carl", "Carl", ""), new Person("dora", "Dora", "")), details.people());
+      // Otherwise Bitbucket doesn't return the addresses of the pictures
+      for (String resource : List.of("", "/activities", "/review", "/commits")) {
+        assertTrue(server.requests.stream().anyMatch(request -> request.resource().startsWith(PULL_REQUEST + resource + "?avatarSize=64")),
+            resource);
+      }
       assertFalse(details.reviewStarted());
-      assertEquals(List.of(new Commit("abc", "Subject", "Jane Doe", Instant.ofEpochMilli(1766000000000L),
+      assertEquals(List.of(new Commit("abc", "Subject", new User("Jane Doe", "https://avatars.example.org/jane"), Instant.ofEpochMilli(1766000000000L),
           "https://git.example.org/pr/1/commits/abcdef")), details.commits().subList(0, 1));
       assertEquals(List.of("[\"older\",\"oldest\"]"), server.requests("POST").stream().map(Request::body).toList());
       assertEquals(List.of(), details.problems());
@@ -197,7 +203,7 @@ class BitbucketServerTest {
   @Test
   void mergedPullRequest( ) throws Exception {
     try (FakeServer server = new FakeServer(request -> request.resource().endsWith("/merge") ? new Response(409, "")
-        : request.resource().endsWith("/pull-requests/1")
+        : request.resource().startsWith("/rest/api/1.0/projects/team/repos/jobs/pull-requests/1?avatarSize=64")
             ? Response.ok(answerDetails(request).body().replace("\"OPEN\"", "\"MERGED\"")) : answerDetails(request))) {
       PullRequestDetails details = loadDetails(server);
       assertEquals(MergeState.MERGED, details.mergeability().state());
@@ -247,9 +253,9 @@ class BitbucketServerTest {
   void people( ) throws Exception {
     try (FakeServer server = new FakeServer(
         request -> page(null, "{ \"name\": \"jane\", \"displayName\": \"Jane Doe\" }"))) {
-      assertEquals(List.of(new Person("jane", "Jane Doe")),
+      assertEquals(List.of(new Person("jane", "Jane Doe", "")),
           new BitbucketServer(new JsonClient(), server.uri()).findPeople(pullRequest(server), "Jane D", LOGIN));
-      assertEquals("/rest/api/1.0/users?filter=Jane%20D&limit=10", server.requests.get(0).resource());
+      assertEquals("/rest/api/1.0/users?filter=Jane%20D&limit=10&avatarSize=64", server.requests.get(0).resource());
     }
   }
 
@@ -257,7 +263,7 @@ class BitbucketServerTest {
   void collectedComments( ) throws Exception {
     String draft = "\"state\": \"PENDING\", \"createdDate\": 1766000000000,"
         + " \"author\": { \"name\": \"user\", \"displayName\": \"Ben\" } }";
-    try (FakeServer server = new FakeServer(request -> request.resource().startsWith(PULL_REQUEST + "/review?&")
+    try (FakeServer server = new FakeServer(request -> request.resource().startsWith(PULL_REQUEST + "/review?avatarSize=64&")
         ? page(null, "{ \"id\": 7, \"text\": \"Reply\", \"parent\": { \"id\": 3 }, " + draft
             + ", { \"id\": 8, \"text\": \"New\", \"anchor\": { \"path\": { \"components\": [ \"src\", \"B.java\" ] },"
             + " \"line\": 5, \"fileType\": \"TO\", \"multilineMarker\": { \"startLine\": 3, \"startLineType\": \"REMOVED\" } }, "
@@ -266,7 +272,7 @@ class BitbucketServerTest {
       PullRequestDetails details = loadDetails(server);
       assertEquals(List.of("1", "2,3,4,7", "8"), details.threads().stream()
           .map(thread -> thread.comments().stream().map(Comment::id).collect(Collectors.joining(","))).toList());
-      assertEquals(new Comment("7", CommentKind.GENERAL, "Ben", true, true, Instant.ofEpochMilli(1766000000000L),
+      assertEquals(new Comment("7", CommentKind.GENERAL, new User("Ben", ""), true, true, Instant.ofEpochMilli(1766000000000L),
           new RichText("Reply", "")),
           details.threads().get(1).comments().get(3));
       assertEquals(new Anchor("src/B.java", Side.OLD, 3, Side.NEW, 5, false), details.threads().get(2).anchor());
@@ -384,7 +390,7 @@ class BitbucketServerTest {
   }
 
   private static Comment comment( int id, String author, String text ) {
-    return new Comment(String.valueOf(id), CommentKind.GENERAL, author, false, false,
+    return new Comment(String.valueOf(id), CommentKind.GENERAL, new User(author, ""), false, false,
         Instant.ofEpochMilli(1766000000000L), new RichText(text, ""));
   }
 
@@ -420,13 +426,13 @@ class BitbucketServerTest {
             { "id": "squash", "name": "Squash", "enabled": true } ] } }
           """);
     }
-    String resource = request.resource().replaceFirst("[?]&limit=100&start=0$", "");
+    String resource = request.resource().replaceFirst("[?](avatarSize=64)?(&limit=100&start=0)?$", "");
     if (resource.equals(pullRequest)) {
       return Response.ok("""
           { "createdDate": 1766000000000, "description": "**Important** <b>change</b>\\n[link](javascript:alert)",
             "state": "OPEN", "version": 3, "fromRef": { "id": "refs/heads/feature/x", "latestCommit": "abcdef",
               "repository": { "slug": "jobs-fork", "project": { "key": "~jane" } } }, "toRef": { "latestCommit": "fedcba" }, "reviewers": [
-              { "user": { "name": "anna", "displayName": "Anna" }, "status": "APPROVED" },
+              { "user": { "name": "anna", "displayName": "Anna", "avatarUrl": "/users/anna/avatar.png?s=64" }, "status": "APPROVED" },
               { "user": { "name": "User", "displayName": "Ben" }, "status": "NEEDS_WORK" },
               { "user": { "name": "carl", "displayName": "Carl" }, "status": "UNAPPROVED" } ],
             "author": { "user": { "name": "jane", "displayName": "Jane Doe" } },
@@ -473,7 +479,7 @@ class BitbucketServerTest {
     }
     if (resource.equals(pullRequest + "/commits")) {
       return page(null, "{ \"id\": \"abcdef\", \"displayId\": \"abc\", \"message\": \"Subject\\n\\nBody\","
-          + " \"author\": { \"name\": \"Jane Doe\" }, \"authorTimestamp\": 1766000000000 }," + commit("older") + "," + commit("oldest"));
+          + " \"author\": { \"name\": \"Jane Doe\", \"avatarUrl\": \"https://avatars.example.org/jane\" }, \"authorTimestamp\": 1766000000000 }," + commit("older") + "," + commit("oldest"));
     }
     return new Response(404, "");
   }

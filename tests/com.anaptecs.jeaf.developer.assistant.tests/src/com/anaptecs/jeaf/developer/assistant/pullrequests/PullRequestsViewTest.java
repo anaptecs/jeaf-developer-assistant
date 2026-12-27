@@ -84,7 +84,7 @@ class PullRequestsViewTest {
   @Test
   void toolTip( ) throws Exception {
     ui(( ) -> {
-      PullRequestLabelProvider labelProvider = new PullRequestLabelProvider(table(0), null);
+      PullRequestLabelProvider labelProvider = new PullRequestLabelProvider(table(0));
       String[] lines = labelProvider.getToolTipText(pullRequest(1, false, false, false)).split("\n");
       assertEquals("Title 1", lines[0]);
       assertEquals("feature/x → main", lines[1]);
@@ -103,7 +103,7 @@ class PullRequestsViewTest {
     // Builds could not be loaded
     assertNull(PullRequestLabelProvider.builds(pullRequest(null)));
     ui(( ) -> {
-      PullRequestLabelProvider labelProvider = new PullRequestLabelProvider(table(0), null);
+      PullRequestLabelProvider labelProvider = new PullRequestLabelProvider(table(0));
       assertTrue(labelProvider.getToolTipText(pullRequest(Builds.NONE)).endsWith("\nNo builds"));
       assertFalse(labelProvider.getToolTipText(pullRequest(null)).toLowerCase().contains("builds"));
     });
@@ -129,7 +129,7 @@ class PullRequestsViewTest {
       GC gc = new GC(table);
       Font large = new Font(table.getDisplay(), tableFont(table).getName(), 30, SWT.NORMAL);
       try {
-        PullRequestLabelProvider labelProvider = new PullRequestLabelProvider(table, null);
+        PullRequestLabelProvider labelProvider = new PullRequestLabelProvider(table);
         int height = measure(labelProvider, gc);
         table.setFont(large);
         assertTrue(measure(labelProvider, gc) > height);
