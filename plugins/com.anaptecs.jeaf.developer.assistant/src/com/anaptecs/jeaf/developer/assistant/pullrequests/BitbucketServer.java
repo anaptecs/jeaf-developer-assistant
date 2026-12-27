@@ -60,6 +60,11 @@ final class BitbucketServer implements PullRequestServer {
    */
   private static final Set<String> FAST_FORWARD_ONLY = Set.of("ff-only", "rebase-ff-only");
 
+  /**
+   * Adds the addresses of the pictures of users to the answers.
+   */
+  private static final String PICTURES = "avatarSize=64";
+
   private static final int PARALLEL_REQUESTS = 6;
 
   private static final int COMMITS_PER_REQUEST = 100;
@@ -92,7 +97,7 @@ final class BitbucketServer implements PullRequestServer {
     try {
       List<Callable<List<JsonObject>>> requests = new ArrayList<>();
       for (RemoteRepository repository : repositories) {
-        requests.add(( ) -> loadPages(API, repositoryResource(repository) + "/pull-requests?state=OPEN&avatarSize=64", login));
+        requests.add(( ) -> loadPages(API, repositoryResource(repository) + "/pull-requests?state=OPEN&" + PICTURES, login));
       }
       List<Future<List<JsonObject>>> responses = executor.invokeAll(requests);
 
@@ -192,7 +197,7 @@ final class BitbucketServer implements PullRequestServer {
   public PullRequestDetails loadDetails( PullRequest pullRequest, ServerLogin login )
     throws IOException, InterruptedException {
     String resource = resource(pullRequest);
-    JsonObject details = client.get(URI.create(server + API + resource), login.asBasic());
+    JsonObject details = client.get(URI.create(server + API + resource + "?" + PICTURES), login.asBasic());
     String lastCommit = lastCommit(details);
     MergeState mergeState = switch (JsonClient.text(details, "state")) {
       case "MERGED" -> MergeState.MERGED;
@@ -208,9 +213,9 @@ final class BitbucketServer implements PullRequestServer {
       Future<List<Check>> checks =
           executor.submit(( ) -> loadChecks(lastCommit, false, login));
       Future<List<CommentThread>> threads =
-          executor.submit(( ) -> toThreads(loadPages(API, resource + "/activities?", login), login));
-      Future<List<JsonObject>> drafts = executor.submit(( ) -> loadPages(API, resource + "/review?", login));
-      Future<List<JsonObject>> commitData = executor.submit(( ) -> loadPages(API, resource + "/commits?", login));
+          executor.submit(( ) -> toThreads(loadPages(API, resource + "/activities?" + PICTURES, login), login));
+      Future<List<JsonObject>> drafts = executor.submit(( ) -> loadPages(API, resource + "/review?" + PICTURES, login));
+      Future<List<JsonObject>> commitData = executor.submit(( ) -> loadPages(API, resource + "/commits?" + PICTURES, login));
 
       List<String> problems = new ArrayList<>();
       List<CommentThread> allThreads = addDrafts(get(threads, List.of(), "Comments", problems),
@@ -522,11 +527,11 @@ final class BitbucketServer implements PullRequestServer {
     }
   }
 
-  private static List<Reviewer> toReviewers( JsonObject details ) {
+  private List<Reviewer> toReviewers( JsonObject details ) {
     List<Reviewer> reviewers = new ArrayList<>();
     for (JsonElement element : details.getAsJsonArray("reviewers")) {
       JsonObject reviewer = element.getAsJsonObject();
-      reviewers.add(new Reviewer(displayName(reviewer.getAsJsonObject("user")), toReviewStatus(reviewer)));
+      reviewers.add(new Reviewer(toUser(reviewer.getAsJsonObject("user")), toReviewStatus(reviewer)));
     }
     return reviewers;
   }
@@ -534,7 +539,7 @@ final class BitbucketServer implements PullRequestServer {
   /**
    * Authors of comments are participants.
    */
-  private static List<Person> toPeople( JsonObject details ) {
+  private List<Person> toPeople( JsonObject details ) {
     List<JsonObject> participants = new ArrayList<>();
     if (details.get("author") instanceof JsonObject author) {
       participants.add(author);
@@ -544,16 +549,16 @@ final class BitbucketServer implements PullRequestServer {
     return participants.stream().map(participant -> toPerson(participant.getAsJsonObject("user"))).distinct().toList();
   }
 
-  private static Person toPerson( JsonObject user ) {
-    return new Person(JsonClient.text(user, "name"), displayName(user));
+  private Person toPerson( JsonObject user ) {
+    return new Person(JsonClient.text(user, "name"), displayName(user), picture(user));
   }
 
   @Override
   public List<Person> findPeople( PullRequest pullRequest, String query, ServerLogin login )
     throws IOException, InterruptedException {
-    JsonObject page = client.get(URI.create(server + API + "users?filter=" + encode(query) + "&limit=" + MAX_PEOPLE),
-        login.asBasic());
-    return objects(page, "values").stream().map(BitbucketServer::toPerson).toList();
+    JsonObject page = client.get(
+        URI.create(server + API + "users?filter=" + encode(query) + "&limit=" + MAX_PEOPLE + "&" + PICTURES), login.asBasic());
+    return objects(page, "values").stream().map(this::toPerson).toList();
   }
 
   private static ReviewStatus toReviewStatus( JsonObject participant ) {
@@ -656,7 +661,7 @@ final class BitbucketServer implements PullRequestServer {
         build.has("dateAdded") ? Instant.ofEpochMilli(build.get("dateAdded").getAsLong()) : null, earlier);
   }
 
-  private static List<CommentThread> toThreads( List<JsonObject> activities, ServerLogin login ) {
+  private List<CommentThread> toThreads( List<JsonObject> activities, ServerLogin login ) {
     List<CommentThread> threads = new ArrayList<>();
     Set<Long> known = new HashSet<>();
     // Newest activities are first
@@ -687,7 +692,7 @@ final class BitbucketServer implements PullRequestServer {
   /**
    * Adds the collected comments of the user, they are not part of the activities.
    */
-  private static List<CommentThread> addDrafts( List<CommentThread> threads, List<JsonObject> drafts,
+  private List<CommentThread> addDrafts( List<CommentThread> threads, List<JsonObject> drafts,
       ServerLogin login ) {
     List<CommentThread> result = new ArrayList<>(threads);
     for (JsonObject draft : drafts) {
@@ -713,10 +718,10 @@ final class BitbucketServer implements PullRequestServer {
     return result;
   }
 
-  private static void addComments( JsonObject comment, List<Comment> comments, Set<Long> known, ServerLogin login ) {
+  private void addComments( JsonObject comment, List<Comment> comments, Set<Long> known, ServerLogin login ) {
     if (known.add(comment.get("id").getAsLong())) {
       JsonObject author = comment.getAsJsonObject("author");
-      comments.add(new Comment(JsonClient.text(comment, "id"), CommentKind.GENERAL, displayName(author), isUser(author, login),
+      comments.add(new Comment(JsonClient.text(comment, "id"), CommentKind.GENERAL, toUser(author), isUser(author, login),
           "PENDING".equals(JsonClient.text(comment, "state")),
           Instant.ofEpochMilli(comment.get("createdDate").getAsLong()), toText(JsonClient.text(comment, "text"))));
       objects(comment, "comments").forEach(reply -> addComments(reply, comments, known, login));
@@ -755,12 +760,25 @@ final class BitbucketServer implements PullRequestServer {
     return JsonClient.text(anchor, "path");
   }
 
-  private static Commit toCommit( JsonObject commit, String pullRequestURL ) {
+  private Commit toCommit( JsonObject commit, String pullRequestURL ) {
     return new Commit(JsonClient.text(commit, "displayId"),
         JsonClient.text(commit, "message").lines().findFirst().orElse(""),
-        displayName(commit.getAsJsonObject("author")),
+        toUser(commit.getAsJsonObject("author")),
         Instant.ofEpochMilli(commit.get("authorTimestamp").getAsLong()),
         pullRequestURL + "/commits/" + JsonClient.text(commit, "id"));
+  }
+
+  private User toUser( JsonObject user ) {
+    return new User(displayName(user), picture(user));
+  }
+
+  /**
+   * @return Address or an empty string if there is no picture.
+   */
+  private String picture( JsonObject user ) {
+    String picture = JsonClient.text(user, "avatarUrl");
+    // May only be a path
+    return picture.isEmpty() ? "" : server.resolve(picture).toString();
   }
 
   /**
@@ -825,7 +843,6 @@ final class BitbucketServer implements PullRequestServer {
     boolean draft = pullRequest.has("draft") && pullRequest.get("draft").getAsBoolean();
     boolean fromFork = repositoryID(pullRequest, "fromRef") != repositoryID(pullRequest, "toRef");
     JsonObject author = pullRequest.getAsJsonObject("author").getAsJsonObject("user");
-    String picture = JsonClient.text(author, "avatarUrl");
     int comments = pullRequest.get("properties") instanceof JsonObject properties ? count(properties, "commentCount") : 0;
     PullRequestSummary summary = new PullRequestSummary(List.of(), reviewers(pullRequest, ReviewStatus.APPROVED),
         reviewers(pullRequest, ReviewStatus.CHANGES_REQUESTED),
@@ -839,11 +856,10 @@ final class BitbucketServer implements PullRequestServer {
         pullRequest.getAsJsonObject("links").getAsJsonArray("self").get(0).getAsJsonObject().get("href").getAsString(),
         createdByMe.contains(key), waitingForMyReview.contains(key),
         Instant.ofEpochMilli(pullRequest.get("createdDate").getAsLong()),
-        // May only be a path
-        picture.isEmpty() ? "" : server.resolve(picture).toString(), summary);
+        picture(author), summary);
   }
 
-  private static List<String> reviewers( JsonObject pullRequest, ReviewStatus status ) {
+  private List<String> reviewers( JsonObject pullRequest, ReviewStatus status ) {
     return toReviewers(pullRequest).stream().filter(reviewer -> reviewer.status() == status).map(Reviewer::name).toList();
   }
 }

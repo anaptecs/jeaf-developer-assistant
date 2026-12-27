@@ -168,6 +168,12 @@ final class Controls {
     }
   }
 
+  static void picture( Composite parent, User user ) {
+    UserPicture picture = new UserPicture(parent, user);
+    ControlColors.follow(picture);
+    focusColumnOnClick(picture);
+  }
+
   static void symbol( Composite parent, boolean good, boolean bad ) {
     bold(label(parent, good ? "✓" : bad ? "✗" : "●", SWT.NONE, ( ) -> good ? GOOD : bad ? BAD : OPEN));
   }

@@ -198,11 +198,25 @@ final class PullRequestHeader extends Composite {
 
   private void createDates( ) {
     PullRequest pullRequest = session.pullRequest();
-    Label dates = new Label(this, SWT.WRAP);
-    dates.setText(escape("Created by " + pullRequest.author() + " on " + Controls.DATE.format(pullRequest.created())
+    Composite row = new Composite(this, SWT.NONE);
+    GridDataFactory.fillDefaults().grab(true, false).span(2, 1).applyTo(row);
+    Label created = new Label(row, SWT.NONE);
+    created.setText("Created by");
+    new UserPicture(row, new User(pullRequest.author(), pullRequest.authorPicture()));
+    Label dates = new Label(row, SWT.WRAP);
+    dates.setText(escape(pullRequest.author() + " on " + Controls.DATE.format(pullRequest.created())
         + ", updated on " + Controls.DATE.format(pullRequest.updated())));
-    dates.setForeground(JFaceResources.getColorRegistry().get(JFacePreferences.QUALIFIER_COLOR));
-    GridDataFactory.fillDefaults().grab(true, false).span(2, 1).applyTo(dates);
+    GridDataFactory.fillDefaults().align(SWT.FILL, SWT.CENTER).grab(true, false).applyTo(dates);
+    EclipseFonts.follow(row, JFaceResources.DIALOG_FONT, font -> {
+      for (Label label : List.of(created, dates)) {
+        label.setForeground(JFaceResources.getColorRegistry().get(JFacePreferences.QUALIFIER_COLOR));
+        label.setFont(font);
+      }
+      // Together with the margins of the labels as wide as a space
+      int space = new PixelConverter(font).convertWidthInCharsToPixels(1) / 2;
+      GridLayoutFactory.fillDefaults().numColumns(3).spacing(space, 0).applyTo(row);
+      row.requestLayout();
+    });
   }
 
   /**

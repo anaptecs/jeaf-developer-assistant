@@ -197,12 +197,13 @@ final class StatusView extends Composite {
   }
 
   private void addReviewers( List<Reviewer> unsorted ) {
-    Composite table = Controls.table(reviewers, 3);
+    Composite table = Controls.table(reviewers, 4);
     table.setLayoutData(ROWS);
     unsorted.stream().sorted(Comparator.comparing(Reviewer::status).thenComparing(Reviewer::name, Collator.getInstance()))
         .forEach(reviewer -> {
           ReviewStatus status = reviewer.status();
           Controls.symbol(table, status == ReviewStatus.APPROVED, status == ReviewStatus.CHANGES_REQUESTED);
+          Controls.picture(table, reviewer.user());
           Controls.label(table, reviewer.name(), SWT.NONE);
           Controls.label(table, status.label, SWT.NONE);
         });

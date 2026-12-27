@@ -16,7 +16,7 @@ class PullRequestDetailsTest {
   @Test
   void noMergeWarnings( ) {
     assertEquals(List.of(), new PullRequestDetails(RichText.EMPTY, "abc", "",
-        List.of(new Reviewer("anna", ReviewStatus.APPROVED), new Reviewer("ben", ReviewStatus.PENDING)), null,
+        List.of(new Reviewer(new User("anna", ""), ReviewStatus.APPROVED), new Reviewer(new User("ben", ""), ReviewStatus.PENDING)), null,
         new Mergeability(MergeState.MERGEABLE, List.of()), null, List.of(), Map.of(), List.of(), List.of(), List.of(), false,
         List.of()).mergeWarnings());
   }

@@ -1,8 +1,6 @@
 package com.anaptecs.jeaf.developer.assistant.pullrequests;
 
 import java.util.function.Consumer;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.layout.GridLayoutFactory;
@@ -43,7 +41,7 @@ final class LineThreadView extends ThreadView {
    * @param resultListener Is called after a text was sent with the error message or <code>null</code>.
    */
   LineThreadView( Composite parent, PullRequestSession session, Consumer<String> resultListener ) {
-    super(parent, session, 4);
+    super(parent, session, 5);
     this.resultListener = resultListener;
     actions = Controls.composite(this, null);
     actions.setLayoutData(new Item(0.46, 0));
@@ -62,10 +60,13 @@ final class LineThreadView extends ThreadView {
       ControlColors.follow(toggle);
       toggle.addHyperlinkListener(IHyperlinkListener.linkActivatedAdapter(event -> setExpanded(toggle.isExpanded())));
       addResolved(header);
+      if (!position.isEmpty()) {
+        Controls.muted(header, position, SWT.NONE);
+      }
       int count = thread.comments().size();
-      String author = thread.comments().get(0).author() + ", " + count + (count == 1 ? " comment" : " comments");
-      Controls.muted(header, Stream.of(position, author).filter(text -> !text.isEmpty()).collect(Collectors.joining(" – ")),
-          SWT.WRAP);
+      User author = thread.comments().get(0).author();
+      Controls.picture(header, author);
+      Controls.muted(header, author.name() + ", " + count + (count == 1 ? " comment" : " comments"), SWT.WRAP);
       // Not only the triangle
       for (Control control : header.getChildren()) {
         if (control != toggle) {

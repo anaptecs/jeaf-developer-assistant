@@ -555,7 +555,7 @@ class PullRequestJobsTest {
       });
       ui(( ) -> {
         assertEquals(dialogSize, fontSize(tabs));
-        assertEquals(dialogSize, fontSize(find(tabs.getParent(), Label.class, label -> label.getText().startsWith("Created by"))));
+        assertEquals(dialogSize, fontSize(find(tabs.getParent(), Label.class, label -> label.getText().startsWith("jane on "))));
         assertEquals(21, fontSize(find(tabs.getParent(), Badge.class, badge -> true)));
         assertEquals(21, fontSize(TestControls.links(tabs, "bbb").get(0)));
         assertEquals(dialogSize, fontSize(find(tabs.getParent(), ToolBar.class, toolBar -> true)));

@@ -123,13 +123,6 @@ final class PullRequestLoader {
     return new ServerResult(pullRequests, problems);
   }
 
-  /**
-   * @return Picture of the author.
-   */
-  byte[] loadPicture( PullRequest pullRequest ) throws IOException, InterruptedException {
-    return client.getPicture(URI.create(pullRequest.authorPicture()));
-  }
-
   PullRequestDetails loadDetails( PullRequest pullRequest ) throws IOException, InterruptedException {
     RemoteRepository repository = pullRequest.repository();
     return connect(repository.server(), repository.serverType()).loadDetails(pullRequest,

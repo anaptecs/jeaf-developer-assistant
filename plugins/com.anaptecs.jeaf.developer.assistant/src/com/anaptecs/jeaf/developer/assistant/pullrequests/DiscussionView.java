@@ -111,12 +111,13 @@ final class DiscussionView extends Composite {
   }
 
   private void addCommits( ) {
-    Composite table = Controls.table(commits, 4);
+    Composite table = Controls.table(commits, 5);
     table.setLayoutData(new Item(0.46, 0));
     for (Commit commit : shownCommits) {
       Controls.codeLink(table, commit.id(), commit.url());
       Controls.label(table, commit.message(), SWT.WRAP);
-      Controls.label(table, commit.author(), SWT.NONE);
+      Controls.picture(table, commit.author());
+      Controls.label(table, commit.author().name(), SWT.NONE);
       Controls.muted(table, Controls.DATE.format(commit.created()), SWT.NONE);
     }
   }

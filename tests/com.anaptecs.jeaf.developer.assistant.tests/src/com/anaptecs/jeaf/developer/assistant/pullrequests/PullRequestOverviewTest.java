@@ -113,7 +113,7 @@ class PullRequestOverviewTest {
   }
 
   private static Comment comment( String id, CommentKind kind, boolean own, String text ) {
-    return new Comment(id, kind, own ? "jane" : "ben", own, false, DATE, new RichText(text, ""));
+    return new Comment(id, kind, new User(own ? "jane" : "ben", ""), own, false, DATE, new RichText(text, ""));
   }
 
   private static CommentThread thread( Comment... comments ) {
@@ -127,7 +127,7 @@ class PullRequestOverviewTest {
   private static PullRequestDetails details( String description, List<Reviewer> reviewers, Mergeability mergeability,
       List<Check> checks, List<CommentThread> threads ) {
     return new PullRequestDetails(new RichText(description, ""), "abc", "", reviewers, null, mergeability, null, checks,
-        Map.of(), threads, List.of(new Commit("ab12cd3", "Subject & <b>", "Jane Doe", DATE, "https://example.org/1")),
+        Map.of(), threads, List.of(new Commit("ab12cd3", "Subject & <b>", new User("Jane Doe", ""), DATE, "https://example.org/1")),
         List.of(), false, List.of());
   }
 
@@ -139,7 +139,7 @@ class PullRequestOverviewTest {
   void sections( ) {
     open(null);
     UI.run(( ) -> {
-      show(details("Some **text**", List.of(new Reviewer("R&D", ReviewStatus.APPROVED)),
+      show(details("Some **text**", List.of(new Reviewer(new User("R&D", ""), ReviewStatus.APPROVED)),
           new Mergeability(MergeState.BLOCKED, List.of("Reason")),
           List.of(new Check("build", CheckState.FAILED, "javascript:alert(1)", "build", DATE, false)),
           List.of(new CommentThread("T1", new Anchor("src/a/A.java", Side.NEW, 3, Side.NEW, 5, true), true,
@@ -168,12 +168,31 @@ class PullRequestOverviewTest {
   }
 
   @Test
+  void picturesNextToNames( ) {
+    open(null);
+    UI.run(( ) -> {
+      show(details("", List.of(new Reviewer(new User("anna", ""), ReviewStatus.APPROVED)), MERGEABLE, List.of(),
+          List.of(thread(comment("1", CommentKind.GENERAL, false, "Text")))));
+      List<UserPicture> pictures = TestControls.all(overview, UserPicture.class);
+      assertEquals(List.of("ben", "Jane Doe", "anna"), pictures.stream().map(picture -> picture.getUser().name()).toList());
+      for (UserPicture picture : pictures) {
+        Control[] row = picture.getParent().getChildren();
+        Label name = (Label) row[List.of(row).indexOf(picture) + 1];
+        assertEquals(picture.getUser().name(), name.getText());
+        assertTrue(picture.getSize().x > 0);
+        // On the same line
+        assertEquals(name.getLocation().y + name.getSize().y / 2.0, picture.getLocation().y + picture.getSize().y / 2.0, 1);
+      }
+    });
+  }
+
+  @Test
   void reviewersByStatusAndName( ) {
     open(null);
     UI.run(( ) -> {
-      show(details("", List.of(new Reviewer("R6", ReviewStatus.PENDING), new Reviewer("r5", ReviewStatus.PENDING),
-          new Reviewer("R4", ReviewStatus.COMMENTED), new Reviewer("R3", ReviewStatus.CHANGES_REQUESTED),
-          new Reviewer("R2", ReviewStatus.APPROVED), new Reviewer("R1", ReviewStatus.APPROVED)), MERGEABLE, List.of(), List.of()));
+      show(details("", List.of(new Reviewer(new User("R6", ""), ReviewStatus.PENDING), new Reviewer(new User("r5", ""), ReviewStatus.PENDING),
+          new Reviewer(new User("R4", ""), ReviewStatus.COMMENTED), new Reviewer(new User("R3", ""), ReviewStatus.CHANGES_REQUESTED),
+          new Reviewer(new User("R2", ""), ReviewStatus.APPROVED), new Reviewer(new User("R1", ""), ReviewStatus.APPROVED)), MERGEABLE, List.of(), List.of()));
       assertEquals(List.of("R1", "R2", "R3", "R4", "r5", "R6"),
           TestControls.texts(overview).stream().filter(text -> text.matches("[Rr]\\d")).toList());
     });
@@ -404,7 +423,7 @@ class PullRequestOverviewTest {
   void columns( ) {
     open(null);
     UI.run(( ) -> {
-      show(details("Text", List.of(new Reviewer("anna", ReviewStatus.APPROVED)), MERGEABLE, List.of(), List.of()));
+      show(details("Text", List.of(new Reviewer(new User("anna", ""), ReviewStatus.APPROVED)), MERGEABLE, List.of(), List.of()));
       StatusView status = first(StatusView.class);
       DiscussionView discussion = first(DiscussionView.class);
       assertNotSame(ScrollArea.of(status), ScrollArea.of(discussion));
@@ -425,7 +444,7 @@ class PullRequestOverviewTest {
   void widthOfStatus( ) {
     open(null);
     UI.run(( ) -> {
-      show(details("Text", List.of(new Reviewer("anna", ReviewStatus.APPROVED)), MERGEABLE, List.of(), List.of()));
+      show(details("Text", List.of(new Reviewer(new User("anna", ""), ReviewStatus.APPROVED)), MERGEABLE, List.of(), List.of()));
       int defaultWidth = statusWidth();
       drag(-50);
       assertEquals(defaultWidth + 50, statusWidth(), 1);
@@ -448,7 +467,7 @@ class PullRequestOverviewTest {
       int minWidth = statusWidth();
       String longReason = "Very long reason. ".repeat(20).strip();
       String name = "somebody with a long name (department and location)";
-      show(details("Text", List.of(new Reviewer(name, ReviewStatus.PENDING)),
+      show(details("Text", List.of(new Reviewer(new User(name, ""), ReviewStatus.PENDING)),
           new Mergeability(MergeState.BLOCKED, List.of(longReason)),
           List.of(), List.of()));
       assertTrue(statusWidth() > minWidth, statusWidth() + " " + minWidth);
@@ -493,7 +512,7 @@ class PullRequestOverviewTest {
   void scrollColumnsSeparately( ) {
     open(null);
     UI.run(( ) -> {
-      List<Reviewer> reviewers = IntStream.range(0, 60).mapToObj(i -> new Reviewer("R" + i, ReviewStatus.PENDING)).toList();
+      List<Reviewer> reviewers = IntStream.range(0, 60).mapToObj(i -> new Reviewer(new User("R" + i, ""), ReviewStatus.PENDING)).toList();
       PullRequestDetails details = details("Line\n\n".repeat(60), reviewers, MERGEABLE, List.of(), List.of());
       show(details);
       ScrolledColumn main = (ScrolledColumn) ScrollArea.of(first(DiscussionView.class));
@@ -527,7 +546,7 @@ class PullRequestOverviewTest {
     try {
       UI.run(( ) -> {
         font.set(fonts.getFontData(JFaceResources.DIALOG_FONT));
-        show(details("Text", List.of(new Reviewer("anna", ReviewStatus.APPROVED)), MERGEABLE,
+        show(details("Text", List.of(new Reviewer(new User("anna", ""), ReviewStatus.APPROVED)), MERGEABLE,
             List.of(new Check("A", CheckState.SUCCESSFUL, "", "a", DATE, false), new Check("B", CheckState.SUCCESSFUL, "", "a", DATE, true)),
             List.of(thread(comment("1", CommentKind.GENERAL, true, "Text")))));
         edit();
@@ -563,7 +582,7 @@ class PullRequestOverviewTest {
     Color background = new Color(47, 47, 47);
     Color foreground = new Color(170, 170, 170);
     UI.run(( ) -> {
-      show(details("Text", List.of(new Reviewer("anna", ReviewStatus.APPROVED)), MERGEABLE, List.of(),
+      show(details("Text", List.of(new Reviewer(new User("anna", ""), ReviewStatus.APPROVED)), MERGEABLE, List.of(),
           List.of(thread(comment("1", CommentKind.GENERAL, true, "Text")))));
       assertNotEquals(label("Description").getForeground(), label("1").getForeground());
       overview.getColorReference().setBackground(background);

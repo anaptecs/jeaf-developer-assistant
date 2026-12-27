@@ -55,8 +55,6 @@ public class PullRequestsView extends ViewPart {
 
   private Text problems;
 
-  private AuthorPictures pictures;
-
   private CTabFolder tabs;
 
   private List<PullRequestList> lists;
@@ -74,15 +72,15 @@ public class PullRequestsView extends ViewPart {
     problems.setVisible(false);
     EclipseFonts.follow(problems, JFaceResources.DIALOG_FONT, problems::setFont);
 
-    pictures = new AuthorPictures(parent.getDisplay(), loader, ( ) -> lists.forEach(PullRequestList::redraw));
+    UserPictures.get().retryFailed();
     tabs = new CTabFolder(parent, SWT.TOP | SWT.FLAT);
     EclipseFonts.follow(tabs, EclipseFonts.TAB_FONT, tabs::setFont);
     GridDataFactory.fillDefaults().grab(true, true).applyTo(tabs);
     lists = List.of(
         new PullRequestList(tabs, "To Review", PullRequest::waitingForMyReview,
-            "No pull requests are waiting for your review.", pictures),
-        new PullRequestList(tabs, "Created by Me", PullRequest::createdByMe, "You have no open pull requests.", pictures),
-        new PullRequestList(tabs, "All", pullRequest -> true, "There are no open pull requests.", pictures));
+            "No pull requests are waiting for your review."),
+        new PullRequestList(tabs, "Created by Me", PullRequest::createdByMe, "You have no open pull requests."),
+        new PullRequestList(tabs, "All", pullRequest -> true, "There are no open pull requests."));
     lists.forEach(list -> {
       list.addOpenListener(this::openInEclipse);
       list.setMenu(createContextMenu(list));
@@ -212,9 +210,6 @@ public class PullRequestsView extends ViewPart {
   public void dispose( ) {
     if (loadJob != null) {
       loadJob.cancel();
-    }
-    if (pictures != null) {
-      pictures.dispose();
     }
     super.dispose();
   }
